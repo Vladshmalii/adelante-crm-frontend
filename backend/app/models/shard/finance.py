@@ -343,6 +343,14 @@ class FinanceOperation(ShardBase):
     receipt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("receipts.id"))
     document_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("finance_documents.id"))
 
+    # Импорт журнала из Altegio (backend/docs/altegio-finances.md): контрагент текстом
+    # и № документа внешней системы; import_batch_id — пакет, по нему импорт откатывается.
+    counterparty: Mapped[str | None] = mapped_column(String(255))
+    document_number: Mapped[str | None] = mapped_column(String(64))
+    import_batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("import_batches.id"), index=True
+    )
+
     author_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     author_name: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

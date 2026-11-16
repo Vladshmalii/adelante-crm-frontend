@@ -34,9 +34,11 @@ _containers: list[Any] = []
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    # Каждый салон (тестовый модуль) держит свой пул шарда в L1-кеше до конца прогона:
+    # дефолтных 100 соединений Postgres на весь набор не хватает
     postgres = PostgresContainer(
         PG_IMAGE, username="postgres", password="postgres", dbname="adelante_master"
-    )
+    ).with_command("postgres -c max_connections=500")
     redis = RedisContainer(REDIS_IMAGE)
     postgres.start()
     _containers.append(postgres)

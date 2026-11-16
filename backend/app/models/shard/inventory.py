@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Index, Numeric, String, Uuid, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Uuid, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import ShardBase, str_enum
@@ -100,3 +100,14 @@ class StockMovement(ShardBase):
     author_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     author_name: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    # Импорт журнала из Altegio (backend/docs/altegio-inventory.md): поставщик или
+    # получатель, себестоимость движения (снимок), «Призначення» из файла как есть.
+    counterparty: Mapped[str | None] = mapped_column(String(255))
+    cost_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    external_purpose: Mapped[str | None] = mapped_column(String(64))
+    import_batch_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("import_batches.id"), index=True
+    )
+    # false — историческое движение из импорта: остаток товара оно не меняло
+    affects_stock: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
