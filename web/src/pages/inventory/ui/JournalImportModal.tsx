@@ -191,6 +191,7 @@ export function JournalImportModal({ open, onClose }: JournalImportModalProps) {
           subTitle={[
             `Нових товарів: ${result.createdProducts}`,
             `Вирівняно залишків: ${result.adjustedProducts}`,
+            ...(result.restoredProducts ? [`Відновлено товарів: ${result.restoredProducts}`] : []),
             `Пропущено як уже імпортовані: ${result.duplicates}`,
           ].join(' · ')}
         >
@@ -307,6 +308,10 @@ export function JournalReview({
                 ) : p.match.isActive ? (
                   <Tag color="green" title={p.match.name}>
                     Знайдено
+                  </Tag>
+                ) : p.match.restore ? (
+                  <Tag color="gold" title="Картку деактивував відкат імпорту — імпорт її відновить">
+                    Буде відновлено
                   </Tag>
                 ) : (
                   <Tag title={p.match.name}>Знайдено (видалений)</Tag>

@@ -61,6 +61,7 @@ const JOURNAL_STAT_LABELS = {
   duplicates: 'Пропущено',
   createdProducts: 'Нових товарів',
   adjustedProducts: 'Вирівняно',
+  restoredProducts: 'Відновлено',
 };
 
 const route = getRouteApi('/_app/inventory');

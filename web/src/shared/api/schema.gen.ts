@@ -4726,6 +4726,11 @@ export interface components {
             errors: string[];
             /** Movements */
             movements: number;
+            /**
+             * Restoredproducts
+             * @default 0
+             */
+            restoredProducts: number;
         };
         /** InventoryJournalPreviewOut */
         InventoryJournalPreviewOut: {
@@ -5440,6 +5445,11 @@ export interface components {
              * Format: uuid
              */
             productId: string;
+            /**
+             * Restore
+             * @default false
+             */
+            restore: boolean;
         };
         /** ProductOut */
         ProductOut: {

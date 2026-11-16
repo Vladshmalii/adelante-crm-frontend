@@ -18,7 +18,7 @@ const preview = {
       name: 'Шампунь',
       unit: 'pcs',
       rows: 2,
-      match: { productId: 'p1', name: 'Шампунь', by: 'name', isActive: true },
+      match: { productId: 'p1', name: 'Шампунь', by: 'name', isActive: true, restore: false },
       currentQuantity: '3',
       fileQuantity: '5',
       newQuantity: '5',
@@ -33,6 +33,16 @@ const preview = {
       fileQuantity: '-2',
       newQuantity: '0',
       warnings: ['negative_balance'],
+    },
+    {
+      name: 'Сіль',
+      unit: 'g',
+      rows: 1,
+      match: { productId: 'p2', name: 'Сіль', by: 'name', isActive: false, restore: true },
+      currentQuantity: '0',
+      fileQuantity: '4',
+      newQuantity: '4',
+      warnings: [],
     },
   ],
   movements: 3,
@@ -75,6 +85,7 @@ describe('JournalImportModal', () => {
     expect(after).toHaveTextContent('5');
     expect(screen.getByText('Новий')).toBeInTheDocument();
     expect(screen.getByText('Знайдено')).toBeInTheDocument();
+    expect(screen.getByText('Буде відновлено')).toBeInTheDocument();
     expect(screen.getByText(/вже імпортовано/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('switch', { name: 'Оновити залишки за файлом' }));

@@ -22,7 +22,7 @@ const product = (patch: Partial<JournalProduct>): JournalProduct => ({
 describe('journal model', () => {
   const found = product({
     name: 'Шампунь',
-    match: { productId: 'p1', name: 'Шампунь', by: 'name', isActive: true },
+    match: { productId: 'p1', name: 'Шампунь', by: 'name', isActive: true, restore: false },
     currentQuantity: '3',
     fileQuantity: '5',
     newQuantity: '5.000',
