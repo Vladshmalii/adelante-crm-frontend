@@ -227,6 +227,7 @@ def test_preview_writes_nothing(w: World) -> None:
         "name": found["name"],
         "by": "name",
         "isActive": True,
+        "restore": False,
     }
     assert _qty(matched["fileQuantity"]) == 4 and _qty(matched["newQuantity"]) == 4
     assert _qty(matched["currentQuantity"]) == 0 and matched["warnings"] == []
@@ -310,6 +311,7 @@ def test_commit_keeps_history_without_balances(w: World) -> None:
         "duplicates": 0,
         "createdProducts": 1,
         "adjustedProducts": 0,
+        "restoredProducts": 0,
     }
     assert batch["periodFrom"].startswith("2026-10-05") and batch["periodTo"].startswith(
         "2026-10-06"
@@ -574,3 +576,61 @@ def test_export_then_import_creates_nothing(w: World) -> None:
     assert report["movements"] == 0 and report["createdProducts"] == 0
     assert report["adjustedProducts"] == 0 and report["duplicates"] > 0
     assert w.s.api.get("/inventory/summary", token=w.adm, salon=w.s.id) == before
+
+
+# --- Восстановление карточек, деактивированных откатом --------------------------
+
+
+def test_reimport_restores_rolled_back_products(w: World) -> None:
+    name = _name("Сіль")
+    content = _xlsx([_row("2026-10-14 10:00", name, "Прихід товару", 4, 4, cost=40)])
+    first = w.commit(content)
+    [product] = w.by_name(name)
+    w.rollback(first["batchId"])
+    assert w.get_product(product["id"])["isActive"] is False
+
+    [planned] = w.preview(content)["products"]
+    assert planned["match"]["isActive"] is False and planned["match"]["restore"] is True
+    assert _qty(planned["newQuantity"]) == 4
+
+    report = w.commit(content)
+    assert report["restoredProducts"] == 1 and report["createdProducts"] == 0
+    assert report["adjustedProducts"] == 1 and report["movements"] == 1
+    restored = w.get_product(product["id"])
+    assert restored["isActive"] is True and _qty(restored["quantity"]) == 4
+    assert len(w.by_name(name)) == 1  # без дубля карточки
+
+    # Метка снята: после ручного удаления следующий импорт уже не восстанавливает
+    w.s.api.delete(f"/inventory/products/{product['id']}", token=w.adm, salon=w.s.id, expect=204)
+    later = _xlsx([_row("2026-10-15 10:00", name, "Прихід товару", 1, 5)])
+    [planned] = w.preview(later)["products"]
+    assert planned["match"]["restore"] is False
+    assert w.commit(later)["restoredProducts"] == 0
+    assert w.get_product(product["id"])["isActive"] is False
+
+
+def test_manually_deleted_product_is_not_restored(w: World) -> None:
+    product = w.product(name=_name("Мило"))
+    w.s.api.delete(f"/inventory/products/{product['id']}", token=w.adm, salon=w.s.id, expect=204)
+    content = _xlsx([_row("2026-10-16 10:00", product["name"], "Прихід товару", 3, 3)])
+    [planned] = w.preview(content)["products"]
+    assert planned["match"]["isActive"] is False and planned["match"]["restore"] is False
+    assert _qty(planned["newQuantity"]) == 0
+    report = w.commit(content)
+    assert report["movements"] == 1 and report["restoredProducts"] == 0
+    assert report["adjustedProducts"] == 0
+    got = w.get_product(product["id"])
+    assert got["isActive"] is False and _qty(got["quantity"]) == 0
+
+    # Деактивирован откатом, потом восстановлен и удалён вручную — тоже не восстанавливается
+    name = _name("Пемза")
+    first = w.commit(_xlsx([_row("2026-10-16 11:00", name, "Прихід товару", 2, 2)]))
+    [created] = w.by_name(name)
+    w.rollback(first["batchId"])
+    w.s.api.patch(
+        f"/inventory/products/{created['id']}", token=w.adm, salon=w.s.id, json={"isActive": True}
+    )
+    w.s.api.delete(f"/inventory/products/{created['id']}", token=w.adm, salon=w.s.id, expect=204)
+    again = w.commit(_xlsx([_row("2026-10-16 11:00", name, "Прихід товару", 2, 2)]))
+    assert again["restoredProducts"] == 0
+    assert w.get_product(created["id"])["isActive"] is False
