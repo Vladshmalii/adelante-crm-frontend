@@ -4161,19 +4161,19 @@ export interface components {
             data: components["schemas"]["ImportReportOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[InventoryJournalImportOut] */
+        Envelope_InventoryJournalImportOut_: {
+            data: components["schemas"]["InventoryJournalImportOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[InventoryJournalPreviewOut] */
+        Envelope_InventoryJournalPreviewOut_: {
+            data: components["schemas"]["InventoryJournalPreviewOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[InventorySummaryOut] */
         Envelope_InventorySummaryOut_: {
             data: components["schemas"]["InventorySummaryOut"];
-            meta?: components["schemas"]["PageMeta"] | null;
-        };
-        /** Envelope[JournalImportOut] */
-        Envelope_JournalImportOut_: {
-            data: components["schemas"]["JournalImportOut"];
-            meta?: components["schemas"]["PageMeta"] | null;
-        };
-        /** Envelope[JournalPreviewOut] */
-        Envelope_JournalPreviewOut_: {
-            data: components["schemas"]["JournalPreviewOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[list[AuditOut]] */
@@ -4709,19 +4709,8 @@ export interface components {
             /** Updated */
             updated: number;
         };
-        /** InventorySummaryOut */
-        InventorySummaryOut: {
-            /** Low */
-            low: number;
-            /** Out */
-            out: number;
-            /** Stockvalue */
-            stockValue: string;
-            /** Total */
-            total: number;
-        };
-        /** JournalImportOut */
-        JournalImportOut: {
+        /** InventoryJournalImportOut */
+        InventoryJournalImportOut: {
             /** Adjustedproducts */
             adjustedProducts: number;
             /**
@@ -4738,8 +4727,8 @@ export interface components {
             /** Movements */
             movements: number;
         };
-        /** JournalPreviewOut */
-        JournalPreviewOut: {
+        /** InventoryJournalPreviewOut */
+        InventoryJournalPreviewOut: {
             /** Duplicates */
             duplicates: number;
             /** Errors */
@@ -4751,7 +4740,7 @@ export interface components {
             /** Periodto */
             periodTo: string | null;
             /** Products */
-            products: components["schemas"]["JournalProductOut"][];
+            products: components["schemas"]["InventoryJournalProductOut"][];
             /** Purposes */
             purposes: components["schemas"]["PurposeOut"][];
             /** Warehouse */
@@ -4761,8 +4750,8 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
-        /** JournalProductOut */
-        JournalProductOut: {
+        /** InventoryJournalProductOut */
+        InventoryJournalProductOut: {
             /** Currentquantity */
             currentQuantity: string;
             /** Filequantity */
@@ -4777,6 +4766,17 @@ export interface components {
             unit: components["schemas"]["ProductUnit"];
             /** Warnings */
             warnings: ("negative_balance" | "unit_conflict" | "changed_after_period" | "sale_units_differ")[];
+        };
+        /** InventorySummaryOut */
+        InventorySummaryOut: {
+            /** Low */
+            low: number;
+            /** Out */
+            out: number;
+            /** Stockvalue */
+            stockValue: string;
+            /** Total */
+            total: number;
         };
         /**
          * LevelBasis
@@ -9677,7 +9677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_JournalImportOut_"];
+                    "application/json": components["schemas"]["Envelope_InventoryJournalImportOut_"];
                 };
             };
             /** @description Validation Error */
@@ -9710,7 +9710,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_JournalPreviewOut_"];
+                    "application/json": components["schemas"]["Envelope_InventoryJournalPreviewOut_"];
                 };
             };
             /** @description Validation Error */

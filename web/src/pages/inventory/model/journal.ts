@@ -1,7 +1,7 @@
 import type { Schema } from '@/shared/api';
 
 /** Импорт журнала складских операций из Altegio (backend/docs/altegio-inventory.md). */
-export type JournalProduct = Schema<'JournalProductOut'>;
+export type JournalProduct = Schema<'InventoryJournalProductOut'>;
 export type JournalWarning = JournalProduct['warnings'][number];
 export type JournalFilter = 'all' | 'new' | 'changed' | 'warnings';
 

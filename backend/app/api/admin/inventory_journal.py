@@ -321,7 +321,7 @@ class ProductMatchOut(ApiModel):
     is_active: bool
 
 
-class JournalProductOut(ApiModel):
+class InventoryJournalProductOut(ApiModel):
     name: str
     unit: ProductUnit
     rows: int
@@ -334,14 +334,14 @@ class JournalProductOut(ApiModel):
     warnings: list[ProductWarning]
 
 
-class JournalPreviewOut(ApiModel):
+class InventoryJournalPreviewOut(ApiModel):
     period_from: datetime | None
     period_to: datetime | None
     warehouses: list[WarehouseOut]
     # Склад, по которому посчитан предпросмотр (остальные строки пропускаются)
     warehouse: str | None
     purposes: list[PurposeOut]
-    products: list[JournalProductOut]
+    products: list[InventoryJournalProductOut]
     # Операций к импорту (без дублей и ошибок)
     movements: int
     duplicates: int
@@ -349,20 +349,20 @@ class JournalPreviewOut(ApiModel):
     warnings: list[str]
 
 
-def _preview_out(plan: Plan) -> JournalPreviewOut:
+def _preview_out(plan: Plan) -> InventoryJournalPreviewOut:
     purposes: dict[str, PurposeOut] = {}
     for row in plan.rows:
         out = purposes.setdefault(row.purpose, PurposeOut(name=row.purpose, type=row.type, rows=0))
         out.rows += 1
     period_from, period_to = plan.period
-    return JournalPreviewOut(
+    return InventoryJournalPreviewOut(
         period_from=period_from,
         period_to=period_to,
         warehouses=[WarehouseOut(name=name, rows=rows) for name, rows in plan.warehouses],
         warehouse=plan.warehouse,
         purposes=sorted(purposes.values(), key=lambda p: -p.rows),
         products=[
-            JournalProductOut(
+            InventoryJournalProductOut(
                 name=p.name,
                 unit=p.product.unit if p.product is not None else p.unit,
                 rows=len(p.rows),
@@ -390,13 +390,15 @@ def _preview_out(plan: Plan) -> JournalPreviewOut:
     )
 
 
-@router.post("/inventory/journal/import/preview", response_model=Envelope[JournalPreviewOut])
+@router.post(
+    "/inventory/journal/import/preview", response_model=Envelope[InventoryJournalPreviewOut]
+)
 async def preview_journal_import(
     file: UploadFile,
     _admin: AdminUser,
     tenant_session: TenantSession,
     warehouse: Annotated[str | None, Form()] = None,
-) -> Envelope[JournalPreviewOut]:
+) -> Envelope[InventoryJournalPreviewOut]:
     """Проверка файла журнала: ничего не пишет. warehouse — склад файла (по умолчанию
     тот, где больше всего строк)."""
     plan = await _plan(tenant_session, file, warehouse, lock=False)
@@ -411,7 +413,7 @@ class JournalImportOptions(ApiModel):
     update_balances: bool = True
 
 
-class JournalImportOut(ApiModel):
+class InventoryJournalImportOut(ApiModel):
     batch_id: uuid.UUID
     movements: int
     duplicates: int
@@ -437,14 +439,14 @@ def _unit_cost(plan: ProductPlan) -> Decimal | None:
     return (row.cost_amount / abs(row.delta)).quantize(UNIT_STEP)
 
 
-@router.post("/inventory/journal/import", response_model=Envelope[JournalImportOut])
+@router.post("/inventory/journal/import", response_model=Envelope[InventoryJournalImportOut])
 async def import_journal(
     file: UploadFile,
     _admin: AdminUser,
     author: CurrentAuthor,
     tenant_session: TenantSession,
     options: Annotated[str | None, Form(description="JSON: {warehouse, updateBalances}")] = None,
-) -> Envelope[JournalImportOut]:
+) -> Envelope[InventoryJournalImportOut]:
     """Импорт журнала как истории — одна транзакция, один пакет (можно откатить)."""
     try:
         opts = JournalImportOptions.model_validate_json(options or "{}")
@@ -545,7 +547,7 @@ async def import_journal(
     )
     await tenant_session.flush()
     return Envelope(
-        data=JournalImportOut(
+        data=InventoryJournalImportOut(
             batch_id=batch.id,
             movements=plan.movements,
             duplicates=plan.duplicates,

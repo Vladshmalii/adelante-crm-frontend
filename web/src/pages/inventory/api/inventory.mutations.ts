@@ -150,8 +150,8 @@ export function useExportInventory() {
 
 // --- Журнал складских операций Altegio (backend/docs/altegio-inventory.md) ---------------
 
-export type JournalPreview = Schema<'JournalPreviewOut'>;
-export type JournalImportResult = Schema<'JournalImportOut'>;
+export type JournalPreview = Schema<'InventoryJournalPreviewOut'>;
+export type JournalImportResult = Schema<'InventoryJournalImportOut'>;
 
 /** Проверка файла журнала: ничего не пишет; warehouse — склад файла (по умолчанию — самый большой). */
 export function useJournalPreview() {
