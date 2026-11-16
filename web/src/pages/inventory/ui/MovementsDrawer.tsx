@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Drawer, Table, Tag, Typography } from 'antd';
+import { Drawer, Space, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
 
 import type { Schema } from '@/shared/api';
-import { formatDateTime, formatQuantity } from '@/shared/lib';
+import { formatDateTime, formatMoney, formatQuantity } from '@/shared/lib';
 import { QueryErrorAlert } from '@/shared/ui';
 
 import { movementsQueryOptions } from '../api/inventory.queries';
@@ -18,7 +18,11 @@ interface MovementsDrawerProps {
   onClose: () => void;
 }
 
-/** История движений товара: надходження, списання (в т.ч. по записям), коригування. */
+/**
+ * История движений товара: надходження, списання (в т.ч. по записям), коригування.
+ * Исторические операции из импорта Altegio (affectsStock=false) — с тегом «Altegio»,
+ * контрагентом и себестоимостью; остаток они не меняли, отменить их нельзя.
+ */
 export function MovementsDrawer({ product, onClose }: MovementsDrawerProps) {
   const [page, setPage] = useState(1);
   const { data, error, isFetching, refetch } = useQuery({
@@ -58,9 +62,17 @@ export function MovementsDrawer({ product, onClose }: MovementsDrawerProps) {
               title: 'Тип',
               key: 'type',
               render: (_, m) => (
-                <Tag color={movementTypeLabels[m.type].color}>
-                  {movementTypeLabels[m.type].text}
-                </Tag>
+                <Space size={4} wrap>
+                  <Tag
+                    color={movementTypeLabels[m.type].color}
+                    title={m.externalPurpose ?? undefined}
+                  >
+                    {movementTypeLabels[m.type].text}
+                  </Tag>
+                  {!m.affectsStock && (
+                    <Tag title="Історична операція з Altegio: залишок не змінювала">Altegio</Tag>
+                  )}
+                </Space>
               ),
             },
             {
@@ -89,8 +101,19 @@ export function MovementsDrawer({ product, onClose }: MovementsDrawerProps) {
                     {m.reason ?? 'Запис'}
                   </Link>
                 ) : (
-                  (m.reason ?? '—')
+                  (m.reason ?? (m.affectsStock ? '—' : m.externalPurpose) ?? '—')
                 ),
+            },
+            {
+              title: 'Контрагент',
+              key: 'counterparty',
+              render: (_, m) => m.counterparty ?? '—',
+            },
+            {
+              title: 'Собівартість',
+              key: 'cost',
+              align: 'right',
+              render: (_, m) => (m.costAmount != null ? formatMoney(m.costAmount) : '—'),
             },
             { title: 'Автор', key: 'author', render: (_, m) => m.author.name ?? '—' },
           ]}

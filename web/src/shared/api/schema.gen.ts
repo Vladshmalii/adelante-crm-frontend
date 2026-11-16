@@ -1018,6 +1018,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/inventory/imports/{batch_id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback Journal Import
+         * @description Откат пакета: выравнивания отменяются обратным коригуванням, история удаляется,
+         *     созданные пакетом товары без других движений — неактивны. Остаток уйдёт в минус — 409.
+         */
+        post: operations["rollback_journal_import_api_admin_v1_inventory_imports__batch_id__rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/inventory/journal/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Journal
+         * @description Все движения склада за [dateFrom, dateTo), включая импортированные, — колонки Altegio.
+         */
+        get: operations["export_journal_api_admin_v1_inventory_journal_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/inventory/journal/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Journal
+         * @description Импорт журнала как истории — одна транзакция, один пакет (можно откатить).
+         */
+        post: operations["import_journal_api_admin_v1_inventory_journal_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/inventory/journal/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Journal Import
+         * @description Проверка файла журнала: ничего не пишет. warehouse — склад файла (по умолчанию
+         *     тот, где больше всего строк).
+         */
+        post: operations["preview_journal_import_api_admin_v1_inventory_journal_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/inventory/products": {
         parameters: {
             query?: never;
@@ -2738,10 +2820,27 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_import_journal_api_admin_v1_inventory_journal_import_post */
+        Body_import_journal_api_admin_v1_inventory_journal_import_post: {
+            /** File */
+            file: string;
+            /**
+             * Options
+             * @description JSON: {warehouse, updateBalances}
+             */
+            options?: string | null;
+        };
         /** Body_import_products_api_admin_v1_inventory_import_post */
         Body_import_products_api_admin_v1_inventory_import_post: {
             /** File */
             file: string;
+        };
+        /** Body_preview_journal_import_api_admin_v1_inventory_journal_import_preview_post */
+        Body_preview_journal_import_api_admin_v1_inventory_journal_import_preview_post: {
+            /** File */
+            file: string;
+            /** Warehouse */
+            warehouse?: string | null;
         };
         /** Body_upload_file_api_admin_v1_uploads_post */
         Body_upload_file_api_admin_v1_uploads_post: {
@@ -4029,6 +4128,14 @@ export interface components {
             data: components["schemas"]["DashboardOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[dict[str, int]] */
+        Envelope_dict_str__int__: {
+            /** Data */
+            data: {
+                [key: string]: number;
+            };
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[DocumentOut] */
         Envelope_DocumentOut_: {
             data: components["schemas"]["DocumentOut"];
@@ -4057,6 +4164,16 @@ export interface components {
         /** Envelope[InventorySummaryOut] */
         Envelope_InventorySummaryOut_: {
             data: components["schemas"]["InventorySummaryOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[JournalImportOut] */
+        Envelope_JournalImportOut_: {
+            data: components["schemas"]["JournalImportOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[JournalPreviewOut] */
+        Envelope_JournalPreviewOut_: {
+            data: components["schemas"]["JournalPreviewOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[list[AuditOut]] */
@@ -4603,6 +4720,64 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** JournalImportOut */
+        JournalImportOut: {
+            /** Adjustedproducts */
+            adjustedProducts: number;
+            /**
+             * Batchid
+             * Format: uuid
+             */
+            batchId: string;
+            /** Createdproducts */
+            createdProducts: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: string[];
+            /** Movements */
+            movements: number;
+        };
+        /** JournalPreviewOut */
+        JournalPreviewOut: {
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: string[];
+            /** Movements */
+            movements: number;
+            /** Periodfrom */
+            periodFrom: string | null;
+            /** Periodto */
+            periodTo: string | null;
+            /** Products */
+            products: components["schemas"]["JournalProductOut"][];
+            /** Purposes */
+            purposes: components["schemas"]["PurposeOut"][];
+            /** Warehouse */
+            warehouse: string | null;
+            /** Warehouses */
+            warehouses: components["schemas"]["WarehouseOut"][];
+            /** Warnings */
+            warnings: string[];
+        };
+        /** JournalProductOut */
+        JournalProductOut: {
+            /** Currentquantity */
+            currentQuantity: string;
+            /** Filequantity */
+            fileQuantity: string;
+            match: components["schemas"]["ProductMatchOut"] | null;
+            /** Name */
+            name: string;
+            /** Newquantity */
+            newQuantity: string;
+            /** Rows */
+            rows: number;
+            unit: components["schemas"]["ProductUnit"];
+            /** Warnings */
+            warnings: ("negative_balance" | "unit_conflict" | "changed_after_period" | "sale_units_differ")[];
+        };
         /**
          * LevelBasis
          * @enum {string}
@@ -4898,7 +5073,16 @@ export interface components {
         };
         /** MovementOut */
         MovementOut: {
+            /**
+             * Affectsstock
+             * @default true
+             */
+            affectsStock: boolean;
             author: components["schemas"]["PersonRef"];
+            /** Costamount */
+            costAmount?: string | null;
+            /** Counterparty */
+            counterparty?: string | null;
             /**
              * Createdat
              * Format: date-time
@@ -4906,11 +5090,15 @@ export interface components {
             createdAt: string;
             /** Delta */
             delta: string;
+            /** Externalpurpose */
+            externalPurpose?: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Importbatchid */
+            importBatchId?: string | null;
             /**
              * Productid
              * Format: uuid
@@ -5236,6 +5424,23 @@ export interface components {
             /** @default pcs */
             unit: components["schemas"]["ProductUnit"];
         };
+        /** ProductMatchOut */
+        ProductMatchOut: {
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "ref" | "name";
+            /** Isactive */
+            isActive: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Productid
+             * Format: uuid
+             */
+            productId: string;
+        };
         /** ProductOut */
         ProductOut: {
             /** Barcode */
@@ -5356,6 +5561,14 @@ export interface components {
          * @enum {string}
          */
         ProductUnit: "pcs" | "ml" | "l" | "g" | "kg";
+        /** PurposeOut */
+        PurposeOut: {
+            /** Name */
+            name: string;
+            /** Rows */
+            rows: number;
+            type: components["schemas"]["MovementType"];
+        };
         /** ReceiptCreateIn */
         ReceiptCreateIn: {
             /** Bonusrecordserviceids */
@@ -7099,6 +7312,13 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** WarehouseOut */
+        WarehouseOut: {
+            /** Name */
+            name: string;
+            /** Rows */
+            rows: number;
         };
         /** WindowOut */
         WindowOut: {
@@ -9362,6 +9582,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_ImportReportOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_journal_import_api_admin_v1_inventory_imports__batch_id__rollback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_dict_str__int__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_journal_api_admin_v1_inventory_journal_export_get: {
+        parameters: {
+            query: {
+                dateFrom: string;
+                dateTo: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_journal_api_admin_v1_inventory_journal_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_journal_api_admin_v1_inventory_journal_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JournalImportOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_journal_import_api_admin_v1_inventory_journal_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_journal_import_api_admin_v1_inventory_journal_import_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JournalPreviewOut_"];
                 };
             };
             /** @description Validation Error */
