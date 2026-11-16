@@ -100,7 +100,7 @@ REF_CATEGORY = "service_category"
 REF_MASTER = "master"
 
 
-class ServiceWarning(enum.StrEnum):
+class ServicesImportWarning(enum.StrEnum):
     ZERO_DURATION = "zero_duration"
     PRICE_RANGE = "price_range"
     ONLINE_NAME_DIFFERS = "online_name_differs"
@@ -156,16 +156,16 @@ class ParsedService:
         return [g for g in self.groups if not g.same_terms(self.default)]
 
     @property
-    def warnings(self) -> list[ServiceWarning]:
+    def warnings(self) -> list[ServicesImportWarning]:
         result = []
         if self.default.minutes == 0:
-            result.append(ServiceWarning.ZERO_DURATION)
+            result.append(ServicesImportWarning.ZERO_DURATION)
         if self.default.price_from != self.default.price_to:
-            result.append(ServiceWarning.PRICE_RANGE)
+            result.append(ServicesImportWarning.PRICE_RANGE)
         if self.online_name and self.online_name != self.name:
-            result.append(ServiceWarning.ONLINE_NAME_DIFFERS)
+            result.append(ServicesImportWarning.ONLINE_NAME_DIFFERS)
         if self.overrides:
-            result.append(ServiceWarning.MASTER_OVERRIDES)
+            result.append(ServicesImportWarning.MASTER_OVERRIDES)
         return result
 
 
@@ -392,7 +392,7 @@ async def _catalog(
 # --- Preview ----------------------------------------------------------------------
 
 
-class PreviewCategoryOut(ApiModel):
+class ServicesImportCategoryOut(ApiModel):
     name: str
     services_count: int
     existing_category_id: uuid.UUID | None
@@ -400,20 +400,20 @@ class PreviewCategoryOut(ApiModel):
     looks_like_materials: bool
 
 
-class ServiceMatchOut(ApiModel):
+class ServicesImportMatchOut(ApiModel):
     service_id: uuid.UUID
     name: str
     by: Literal["ref", "uuid", "name"]
 
 
-class MasterOverrideOut(ApiModel):
+class ServicesImportOverrideOut(ApiModel):
     master_external_ids: list[str]
     price_from: Decimal
     price_to: Decimal
     duration_minutes: int
 
 
-class PreviewServiceOut(ApiModel):
+class ServicesImportServiceOut(ApiModel):
     external_id: str
     name: str
     category: str
@@ -423,13 +423,13 @@ class PreviewServiceOut(ApiModel):
     duration_minutes: int
     description: str | None
     master_external_ids: list[str]
-    master_overrides: list[MasterOverrideOut]
+    master_overrides: list[ServicesImportOverrideOut]
     # null — услуга будет создана
-    match: ServiceMatchOut | None
-    warnings: list[ServiceWarning]
+    match: ServicesImportMatchOut | None
+    warnings: list[ServicesImportWarning]
 
 
-class PreviewMasterOut(ApiModel):
+class ServicesImportMasterOut(ApiModel):
     external_id: str
     services_count: int
     categories: list[str]
@@ -437,10 +437,10 @@ class PreviewMasterOut(ApiModel):
     mapped_master_id: uuid.UUID | None
 
 
-class ImportPreviewOut(ApiModel):
-    categories: list[PreviewCategoryOut]
-    services: list[PreviewServiceOut]
-    masters: list[PreviewMasterOut]
+class ServicesImportPreviewOut(ApiModel):
+    categories: list[ServicesImportCategoryOut]
+    services: list[ServicesImportServiceOut]
+    masters: list[ServicesImportMasterOut]
     errors: list[str]
 
 
@@ -455,7 +455,9 @@ def _looks_like_materials(items: list[ParsedService]) -> bool:
     return len(items) >= MATERIALS_MIN_SERVICES and zero >= len(items) * MATERIALS_SHARE
 
 
-def _categories_out(services: list[ParsedService], catalog: Catalog) -> list[PreviewCategoryOut]:
+def _categories_out(
+    services: list[ParsedService], catalog: Catalog
+) -> list[ServicesImportCategoryOut]:
     by_category: dict[str, list[ParsedService]] = {}
     for parsed in services:
         by_category.setdefault(parsed.category, []).append(parsed)
@@ -463,7 +465,7 @@ def _categories_out(services: list[ParsedService], catalog: Catalog) -> list[Pre
     for name, items in by_category.items():
         existing = catalog.category(name)
         result.append(
-            PreviewCategoryOut(
+            ServicesImportCategoryOut(
                 name=name,
                 services_count=len(items),
                 existing_category_id=existing.id if existing else None,
@@ -473,13 +475,15 @@ def _categories_out(services: list[ParsedService], catalog: Catalog) -> list[Pre
     return result
 
 
-def _masters_out(services: Iterable[ParsedService], catalog: Catalog) -> list[PreviewMasterOut]:
-    stats: dict[str, PreviewMasterOut] = {}
+def _masters_out(
+    services: Iterable[ParsedService], catalog: Catalog
+) -> list[ServicesImportMasterOut]:
+    stats: dict[str, ServicesImportMasterOut] = {}
     for parsed in services:
         for external_id in parsed.master_ids:
             item = stats.get(external_id)
             if item is None:
-                item = stats[external_id] = PreviewMasterOut(
+                item = stats[external_id] = ServicesImportMasterOut(
                     external_id=external_id,
                     services_count=0,
                     categories=[],
@@ -494,14 +498,14 @@ def _masters_out(services: Iterable[ParsedService], catalog: Catalog) -> list[Pr
     return sorted(stats.values(), key=lambda m: -m.services_count)
 
 
-@router.post("/import/altegio/preview", response_model=Envelope[ImportPreviewOut])
+@router.post("/import/altegio/preview", response_model=Envelope[ServicesImportPreviewOut])
 async def preview_altegio_import(
     file: UploadFile,
     _admin: AdminUser,
     salon_id: SalonId,
     master_session: MasterSession,
     tenant_session: TenantSession,
-) -> Envelope[ImportPreviewOut]:
+) -> Envelope[ServicesImportPreviewOut]:
     """Разбор файла и сопоставление с каталогом. Ничего не пишет в БД."""
     services, errors = await _read(file)
     catalog = await _catalog(tenant_session, master_session, salon_id)
@@ -512,7 +516,7 @@ async def preview_altegio_import(
         if service is not None:
             claimed.add(service.id)
         services_out.append(
-            PreviewServiceOut(
+            ServicesImportServiceOut(
                 external_id=parsed.external_id,
                 name=parsed.name,
                 category=parsed.category,
@@ -522,7 +526,7 @@ async def preview_altegio_import(
                 description=parsed.description,
                 master_external_ids=parsed.master_ids,
                 master_overrides=[
-                    MasterOverrideOut(
+                    ServicesImportOverrideOut(
                         master_external_ids=g.master_ids,
                         price_from=g.price_from,
                         price_to=g.price_to,
@@ -531,7 +535,7 @@ async def preview_altegio_import(
                     for g in parsed.overrides
                 ],
                 match=(
-                    ServiceMatchOut(service_id=service.id, name=service.name, by=by)
+                    ServicesImportMatchOut(service_id=service.id, name=service.name, by=by)
                     if service is not None and by is not None
                     else None
                 ),
@@ -539,7 +543,7 @@ async def preview_altegio_import(
             )
         )
     return Envelope(
-        data=ImportPreviewOut(
+        data=ServicesImportPreviewOut(
             categories=_categories_out(services, catalog),
             services=services_out,
             masters=_masters_out(services, catalog),
@@ -556,7 +560,7 @@ class PriceSource(enum.StrEnum):
     TO = "to"
 
 
-class ImportOptionsIn(ApiModel):
+class ServicesImportOptionsIn(ApiModel):
     price_source: PriceSource = PriceSource.FROM
     # Названия категорий из файла, услуги которых не импортируются
     skip_categories: list[str] = Field(default_factory=list)
@@ -565,7 +569,7 @@ class ImportOptionsIn(ApiModel):
     zero_duration_minutes: int = Field(default=15, ge=5, le=480)
 
 
-class ImportResultOut(ApiModel):
+class ServicesImportResultOut(ApiModel):
     batch_id: uuid.UUID
     created_services: int
     updated_services: int
@@ -575,9 +579,9 @@ class ImportResultOut(ApiModel):
     errors: list[str]
 
 
-def _options(raw: str) -> ImportOptionsIn:
+def _options(raw: str) -> ServicesImportOptionsIn:
     try:
-        return ImportOptionsIn.model_validate_json(raw or "{}")
+        return ServicesImportOptionsIn.model_validate_json(raw or "{}")
     except ValidationError as exc:
         details = "; ".join(
             f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
@@ -605,7 +609,7 @@ async def _resolve_category(
     return category, created
 
 
-@router.post("/import/altegio", response_model=Envelope[ImportResultOut])
+@router.post("/import/altegio", response_model=Envelope[ServicesImportResultOut])
 async def commit_altegio_import(
     file: UploadFile,
     _admin: AdminUser,
@@ -613,8 +617,8 @@ async def commit_altegio_import(
     salon_id: SalonId,
     master_session: MasterSession,
     tenant_session: TenantSession,
-    options: Annotated[str, Form(description="ImportOptionsIn как JSON-строка")] = "{}",
-) -> Envelope[ImportResultOut]:
+    options: Annotated[str, Form(description="ServicesImportOptionsIn как JSON-строка")] = "{}",
+) -> Envelope[ServicesImportResultOut]:
     """Импорт каталога: одна транзакция шарда, пакет import_batches(kind=services)."""
     opts = _options(options)
     services, errors = await _read(file)
@@ -712,7 +716,7 @@ async def commit_altegio_import(
         details={"created": [None, created], "updated": [None, updated]},
     )
     return Envelope(
-        data=ImportResultOut(
+        data=ServicesImportResultOut(
             batch_id=batch.id,
             created_services=created,
             updated_services=updated,
