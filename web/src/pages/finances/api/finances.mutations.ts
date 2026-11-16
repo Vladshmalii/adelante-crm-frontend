@@ -210,7 +210,7 @@ export function useExportFinances() {
 
 // --- Журнал Altegio (backend/docs/altegio-finances.md) ---------------------------------
 
-export type JournalPreview = Schema<'JournalPreviewOut'>;
+export type JournalPreview = Schema<'FinanceJournalPreviewOut'>;
 /** Поле `options` формы импорта (JSON-строка, в OpenAPI не описана). */
 export interface JournalImportOptions {
   /** Касса файла → наша касса; null — создать кассу с этим названием. */

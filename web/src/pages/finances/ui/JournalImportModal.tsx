@@ -33,8 +33,8 @@ import { incomeCategoryLabels, operationTypeLabels } from '../model/labels';
 /** «Створити нову» в выборе кассы. */
 const NEW = '__new__';
 
-type FileRegister = Schema<'JournalRegisterOut'>;
-type Purpose = Schema<'JournalPurposeOut'>;
+type FileRegister = Schema<'FinanceJournalRegisterOut'>;
+type Purpose = Schema<'FinanceJournalPurposeOut'>;
 
 interface JournalImportModalProps {
   open: boolean;

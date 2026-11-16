@@ -4136,6 +4136,16 @@ export interface components {
             data: components["schemas"]["FillReportOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[FinanceJournalImportOut] */
+        Envelope_FinanceJournalImportOut_: {
+            data: components["schemas"]["FinanceJournalImportOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[FinanceJournalPreviewOut] */
+        Envelope_FinanceJournalPreviewOut_: {
+            data: components["schemas"]["FinanceJournalPreviewOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[GeneratedNumberOut] */
         Envelope_GeneratedNumberOut_: {
             data: components["schemas"]["GeneratedNumberOut"];
@@ -4149,16 +4159,6 @@ export interface components {
         /** Envelope[InventorySummaryOut] */
         Envelope_InventorySummaryOut_: {
             data: components["schemas"]["InventorySummaryOut"];
-            meta?: components["schemas"]["PageMeta"] | null;
-        };
-        /** Envelope[JournalImportOut] */
-        Envelope_JournalImportOut_: {
-            data: components["schemas"]["JournalImportOut"];
-            meta?: components["schemas"]["PageMeta"] | null;
-        };
-        /** Envelope[JournalPreviewOut] */
-        Envelope_JournalPreviewOut_: {
-            data: components["schemas"]["JournalPreviewOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[list[AuditOut]] */
@@ -4586,6 +4586,90 @@ export interface components {
             /** Updated */
             updated: number;
         };
+        /** FinanceJournalImportOut */
+        FinanceJournalImportOut: {
+            /** Adjustments */
+            adjustments: number;
+            /**
+             * Batchid
+             * Format: uuid
+             */
+            batchId: string;
+            /** Createdcategories */
+            createdCategories: number;
+            /** Createdregisters */
+            createdRegisters: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: string[];
+            /** Operations */
+            operations: number;
+            /** Transfers */
+            transfers: number;
+        };
+        /** FinanceJournalPreviewOut */
+        FinanceJournalPreviewOut: {
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: string[];
+            /** Openingbalances */
+            openingBalances: {
+                [key: string]: string;
+            };
+            /** Operations */
+            operations: number;
+            /** Periodfrom */
+            periodFrom: string | null;
+            /** Periodto */
+            periodTo: string | null;
+            /** Purposes */
+            purposes: components["schemas"]["FinanceJournalPurposeOut"][];
+            /** Registers */
+            registers: components["schemas"]["FinanceJournalRegisterOut"][];
+            /** Transfers */
+            transfers: number;
+        };
+        /** FinanceJournalPurposeOut */
+        FinanceJournalPurposeOut: {
+            /** Amount */
+            amount: string;
+            /** Category */
+            category: string;
+            /** Name */
+            name: string;
+            /**
+             * Newcategory
+             * @default false
+             */
+            newCategory: boolean;
+            /** Rows */
+            rows: number;
+            type: components["schemas"]["OperationType"];
+        };
+        /** FinanceJournalRegisterOut */
+        FinanceJournalRegisterOut: {
+            /** Adjustment */
+            adjustment: string;
+            /** Chainerrorrows */
+            chainErrorRows: number[];
+            /** Chainerrors */
+            chainErrors: number;
+            /** Currentopening */
+            currentOpening: string;
+            /** Fileclosing */
+            fileClosing: string | null;
+            /** Fileopening */
+            fileOpening: string | null;
+            /** Hasownoperationsinperiod */
+            hasOwnOperationsInPeriod: boolean;
+            match: components["schemas"]["RegisterMatchOut"] | null;
+            /** Name */
+            name: string;
+            /** Rows */
+            rows: number;
+        };
         /** ForgotPasswordIn */
         ForgotPasswordIn: {
             /**
@@ -4704,90 +4788,6 @@ export interface components {
             stockValue: string;
             /** Total */
             total: number;
-        };
-        /** JournalImportOut */
-        JournalImportOut: {
-            /** Adjustments */
-            adjustments: number;
-            /**
-             * Batchid
-             * Format: uuid
-             */
-            batchId: string;
-            /** Createdcategories */
-            createdCategories: number;
-            /** Createdregisters */
-            createdRegisters: number;
-            /** Duplicates */
-            duplicates: number;
-            /** Errors */
-            errors: string[];
-            /** Operations */
-            operations: number;
-            /** Transfers */
-            transfers: number;
-        };
-        /** JournalPreviewOut */
-        JournalPreviewOut: {
-            /** Duplicates */
-            duplicates: number;
-            /** Errors */
-            errors: string[];
-            /** Openingbalances */
-            openingBalances: {
-                [key: string]: string;
-            };
-            /** Operations */
-            operations: number;
-            /** Periodfrom */
-            periodFrom: string | null;
-            /** Periodto */
-            periodTo: string | null;
-            /** Purposes */
-            purposes: components["schemas"]["JournalPurposeOut"][];
-            /** Registers */
-            registers: components["schemas"]["JournalRegisterOut"][];
-            /** Transfers */
-            transfers: number;
-        };
-        /** JournalPurposeOut */
-        JournalPurposeOut: {
-            /** Amount */
-            amount: string;
-            /** Category */
-            category: string;
-            /** Name */
-            name: string;
-            /**
-             * Newcategory
-             * @default false
-             */
-            newCategory: boolean;
-            /** Rows */
-            rows: number;
-            type: components["schemas"]["OperationType"];
-        };
-        /** JournalRegisterOut */
-        JournalRegisterOut: {
-            /** Adjustment */
-            adjustment: string;
-            /** Chainerrorrows */
-            chainErrorRows: number[];
-            /** Chainerrors */
-            chainErrors: number;
-            /** Currentopening */
-            currentOpening: string;
-            /** Fileclosing */
-            fileClosing: string | null;
-            /** Fileopening */
-            fileOpening: string | null;
-            /** Hasownoperationsinperiod */
-            hasOwnOperationsInPeriod: boolean;
-            match: components["schemas"]["RegisterMatchOut"] | null;
-            /** Name */
-            name: string;
-            /** Rows */
-            rows: number;
         };
         /**
          * LevelBasis
@@ -8996,7 +8996,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_JournalImportOut_"];
+                    "application/json": components["schemas"]["Envelope_FinanceJournalImportOut_"];
                 };
             };
             /** @description Validation Error */
@@ -9061,7 +9061,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_JournalImportOut_"];
+                    "application/json": components["schemas"]["Envelope_FinanceJournalImportOut_"];
                 };
             };
             /** @description Validation Error */
@@ -9094,7 +9094,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_JournalPreviewOut_"];
+                    "application/json": components["schemas"]["Envelope_FinanceJournalPreviewOut_"];
                 };
             };
             /** @description Validation Error */

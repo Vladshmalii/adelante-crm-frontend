@@ -74,7 +74,7 @@ class RegisterMatchOut(ApiModel):
     name: str
 
 
-class JournalRegisterOut(ApiModel):
+class FinanceJournalRegisterOut(ApiModel):
     name: str
     rows: int
     match: RegisterMatchOut | None
@@ -88,7 +88,7 @@ class JournalRegisterOut(ApiModel):
     has_own_operations_in_period: bool
 
 
-class JournalPurposeOut(ApiModel):
+class FinanceJournalPurposeOut(ApiModel):
     name: str
     type: OperationType
     category: str
@@ -97,11 +97,11 @@ class JournalPurposeOut(ApiModel):
     new_category: bool = False
 
 
-class JournalPreviewOut(ApiModel):
+class FinanceJournalPreviewOut(ApiModel):
     period_from: datetime | None
     period_to: datetime | None
-    registers: list[JournalRegisterOut]
-    purposes: list[JournalPurposeOut]
+    registers: list[FinanceJournalRegisterOut]
+    purposes: list[FinanceJournalPurposeOut]
     transfers: int
     # Операций будет создано (без дублей и строк с ошибками), включая переводы
     operations: int
@@ -118,7 +118,7 @@ class JournalImportOptions(ApiModel):
     align_balances: bool = True
 
 
-class JournalImportOut(ApiModel):
+class FinanceJournalImportOut(ApiModel):
     batch_id: uuid.UUID
     operations: int
     transfers: int
@@ -323,13 +323,13 @@ def _legs(op: FinanceOperation) -> list[tuple[uuid.UUID, Decimal]]:
     return [(op.cash_register_id, -op.amount), (op.target_cash_register_id, op.amount)]
 
 
-def _preview_out(plan: Plan) -> JournalPreviewOut:
+def _preview_out(plan: Plan) -> FinanceJournalPreviewOut:
     journal = plan.journal
     registers = []
     for name, chain in journal.registers.items():
         register = plan.matches.get(name)
         registers.append(
-            JournalRegisterOut(
+            FinanceJournalRegisterOut(
                 name=name,
                 rows=chain.rows,
                 match=RegisterMatchOut(register_id=register.id, name=register.name)
@@ -347,7 +347,7 @@ def _preview_out(plan: Plan) -> JournalPreviewOut:
         )
 
     new_categories = {n.lower() for n in plan.new_expense_categories()}
-    purposes: dict[tuple[str, OperationType], JournalPurposeOut] = {}
+    purposes: dict[tuple[str, OperationType], FinanceJournalPurposeOut] = {}
     for unit in journal.units:
         if unit.transfer:
             continue
@@ -355,7 +355,7 @@ def _preview_out(plan: Plan) -> JournalPreviewOut:
         op_type = OperationType.INCOME if row.amount > 0 else OperationType.EXPENSE
         item = purposes.get((row.purpose, op_type))
         if item is None:
-            item = purposes[(row.purpose, op_type)] = JournalPurposeOut(
+            item = purposes[(row.purpose, op_type)] = FinanceJournalPurposeOut(
                 name=row.purpose,
                 type=op_type,
                 category=plan.unit_category(unit),
@@ -366,7 +366,7 @@ def _preview_out(plan: Plan) -> JournalPreviewOut:
             )
         item.rows += 1
         item.amount += row.amount
-    return JournalPreviewOut(
+    return FinanceJournalPreviewOut(
         period_from=plan.period_from,
         period_to=plan.period_to,
         registers=registers,
@@ -382,10 +382,10 @@ def _preview_out(plan: Plan) -> JournalPreviewOut:
 # --- Эндпоинты ----------------------------------------------------------------------
 
 
-@router.post("/journal/import/preview", response_model=Envelope[JournalPreviewOut])
+@router.post("/journal/import/preview", response_model=Envelope[FinanceJournalPreviewOut])
 async def preview_journal_import(
     file: UploadFile, tenant_session: TenantSession
-) -> Envelope[JournalPreviewOut]:
+) -> Envelope[FinanceJournalPreviewOut]:
     """Разбор файла и сопоставление с салоном. Ничего не пишет."""
     journal, _ = await _read_journal(file)
     plan = await _plan(tenant_session, journal, None)
@@ -401,13 +401,13 @@ def _parse_options(raw: str | None) -> JournalImportOptions:
         raise HTTPException(422, "Некоректні параметри імпорту") from None
 
 
-@router.post("/journal/import", response_model=Envelope[JournalImportOut])
+@router.post("/journal/import", response_model=Envelope[FinanceJournalImportOut])
 async def import_journal(
     file: UploadFile,
     author: CurrentAuthor,
     tenant_session: TenantSession,
     options: Annotated[str | None, Form()] = None,
-) -> Envelope[JournalImportOut]:
+) -> Envelope[FinanceJournalImportOut]:
     """Импорт журнала одной транзакцией: кассы, категории, выравнивание, операции."""
     opts = _parse_options(options)
     journal, file_name = await _read_journal(file)
@@ -524,7 +524,7 @@ async def import_journal(
         details={"operations": [None, len(operations)], "adjustments": [None, len(adjustments)]},
     )
     return Envelope(
-        data=JournalImportOut(
+        data=FinanceJournalImportOut(
             batch_id=batch.id,
             operations=len(operations),
             transfers=transfers,
@@ -587,10 +587,10 @@ def _operation(plan: Plan, unit: Unit, batch_id: uuid.UUID, offset: timedelta) -
     )
 
 
-@router.post("/imports/{batch_id}/rollback", response_model=Envelope[JournalImportOut])
+@router.post("/imports/{batch_id}/rollback", response_model=Envelope[FinanceJournalImportOut])
 async def rollback_journal_import(
     batch_id: uuid.UUID, author: CurrentAuthor, tenant_session: TenantSession
-) -> Envelope[JournalImportOut]:
+) -> Envelope[FinanceJournalImportOut]:
     """Откат: операции пакета (вместе с выравниваниями) удаляются, кассы и категории остаются."""
     batch = await imports.lock_batch(tenant_session, batch_id, ImportKind.FINANCES)
     try:
@@ -617,7 +617,7 @@ async def rollback_journal_import(
     )
     stats = batch.stats or {}
     return Envelope(
-        data=JournalImportOut(
+        data=FinanceJournalImportOut(
             batch_id=batch.id,
             operations=deleted,
             transfers=int(stats.get("transfers", 0)),
