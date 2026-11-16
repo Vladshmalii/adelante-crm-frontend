@@ -6,12 +6,17 @@ external_refs, и обратно — названия и единицы для �
 """
 
 import hashlib
+import uuid
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from app.models.shard import MovementType, ProductUnit
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.shard import ExternalRef, ImportSource, MovementType, ProductUnit
 from app.services.spreadsheet import SpreadsheetError, Table, cell_datetime, cell_decimal, cell_text
 from app.timeutils import to_local
 
@@ -78,6 +83,12 @@ UNIT_EXPORT = {
 }
 
 CENT = Decimal("0.01")
+
+# Метка «карточку деактивировал откат импорта журнала»: external_refs(entity=ROLLBACK_MARK,
+# external_id=id товара, import_batch_id=откаченный пакет). Ставит только откат; снимают
+# повторный импорт (восстанавливая карточку) и любое ручное изменение активности товара —
+# поэтому удалённая вручную карточка автоматически не восстанавливается.
+ROLLBACK_MARK = "product_rolled_back"
 
 
 @dataclass
@@ -247,3 +258,32 @@ def export_purpose(type_: MovementType, has_record: bool) -> str:
     if type_ == MovementType.WRITE_OFF:
         return PURPOSE_MATERIALS if has_record else PURPOSE_WRITE_OFF
     return PURPOSE_ADJUSTMENT
+
+
+async def rolled_back_products(
+    session: AsyncSession, product_ids: Collection[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Из списка — товары, которые деактивировал откат импорта (и с тех пор их не трогали)."""
+    if not product_ids:
+        return set()
+    return set(
+        await session.scalars(
+            select(ExternalRef.internal_id).where(
+                ExternalRef.source == ImportSource.ALTEGIO,
+                ExternalRef.entity == ROLLBACK_MARK,
+                ExternalRef.internal_id.in_(product_ids),
+            )
+        )
+    )
+
+
+async def forget_rollback(session: AsyncSession, product_ids: Collection[uuid.UUID]) -> None:
+    """Снять метку отката: товар восстановлен импортом или его активность меняли вручную."""
+    if product_ids:
+        await session.execute(
+            delete(ExternalRef).where(
+                ExternalRef.source == ImportSource.ALTEGIO,
+                ExternalRef.entity == ROLLBACK_MARK,
+                ExternalRef.internal_id.in_(product_ids),
+            )
+        )

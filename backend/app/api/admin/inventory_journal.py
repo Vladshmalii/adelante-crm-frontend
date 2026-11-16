@@ -72,6 +72,8 @@ class ProductPlan:
     unit_conflict: bool = False
     changed_after: bool = False
     file_quantity: Decimal = Decimal(0)
+    # Карточку деактивировал откат импорта — импорт её восстановит (is_active = true)
+    restore: bool = False
 
     @property
     def current(self) -> Decimal:
@@ -82,8 +84,13 @@ class ProductPlan:
         # Удалённый товар (найден по названию) получает историю, но остаток не выравнивается.
         # Без новых операций (всё уже импортировано или это наши движения) — тоже: файл не
         # несёт ничего нового, и экспорт → импорт в тот же салон ничего не создаёт
-        active = self.product is None or self.product.is_active
+        active = self.product is None or self.product.is_active or self.restore
         return active and bool(self.new_rows) and not self.unit_conflict and not self.changed_after
+
+    @property
+    def restores(self) -> bool:
+        """Импорт восстановит карточку: её деактивировал откат, и файл несёт новые операции."""
+        return self.restore and bool(self.new_rows) and not self.unit_conflict
 
     @property
     def new_quantity(self) -> Decimal:
@@ -172,6 +179,10 @@ async def _match_products(
             plan.product, plan.match_by = products[by_ref[key]], "ref"
         elif plan.name.lower() in by_name:
             plan.product, plan.match_by = products[by_name[plan.name.lower()]], "name"
+    inactive = [p.product.id for p in plans if p.product is not None and not p.product.is_active]
+    restorable = await journal.rolled_back_products(tenant_session, inactive)
+    for plan in plans:
+        plan.restore = plan.product is not None and plan.product.id in restorable
 
 
 async def _mark_duplicates(
@@ -319,6 +330,8 @@ class ProductMatchOut(ApiModel):
     by: Literal["ref", "name"]
     # false — товар удалён: история к нему добавится, остаток не выравнивается
     is_active: bool
+    # true — карточку деактивировал откат импорта: импорт её восстановит и выровняет остаток
+    restore: bool = False
 
 
 class InventoryJournalProductOut(ApiModel):
@@ -372,6 +385,7 @@ def _preview_out(plan: Plan) -> InventoryJournalPreviewOut:
                         name=p.product.name,
                         by=p.match_by,
                         is_active=p.product.is_active,
+                        restore=p.restores,
                     )
                     if p.product is not None and p.match_by is not None
                     else None
@@ -419,6 +433,7 @@ class InventoryJournalImportOut(ApiModel):
     duplicates: int
     created_products: int
     adjusted_products: int
+    restored_products: int = 0
     errors: list[str]
 
 
@@ -458,7 +473,7 @@ async def import_journal(
     )
     category_id: uuid.UUID | None = None
     sku = 0
-    created = adjusted = 0
+    created = adjusted = restored = 0
     for p in plan.products:
         if p.unit_conflict:
             continue
@@ -482,6 +497,10 @@ async def import_journal(
             await tenant_session.flush()
             p.product = product
             created += 1
+        if p.restores:
+            product.is_active = True
+            await journal.forget_rollback(tenant_session, [product.id])
+            restored += 1
         if p.match_by != "ref":
             await imports.put_ref(tenant_session, PRODUCT, p.rows[0].product_key, product.id, batch)
         for row in p.new_rows:
@@ -522,6 +541,7 @@ async def import_journal(
         "duplicates": plan.duplicates,
         "createdProducts": created,
         "adjustedProducts": adjusted,
+        "restoredProducts": restored,
     }
     period_from, period_to = plan.period
     await imports.finish_batch(
@@ -553,6 +573,7 @@ async def import_journal(
             duplicates=plan.duplicates,
             created_products=created,
             adjusted_products=adjusted,
+            restored_products=restored,
             errors=plan.errors + plan.warnings,
         )
     )
@@ -613,6 +634,9 @@ async def rollback_journal_import(
             author_name=author.name,
         )
         reversal.cancels_movement_id = m.id
+        # Обратное выравнивание — тоже движение пакета: не считается «нашим изменением
+        # после периода» при повторном импорте
+        reversal.import_batch_id = batch.id
     removed = await tenant_session.execute(
         delete(StockMovement).where(
             StockMovement.import_batch_id == batch.id, StockMovement.affects_stock.is_(False)
@@ -633,7 +657,7 @@ async def rollback_journal_import(
             .where(Product.created_at >= batch.created_at)
         )
     )
-    deactivated = 0
+    deactivated: list[uuid.UUID] = []
     if created_ids:
         alignment_ids = [m.id for m in alignments]
         await tenant_session.flush()
@@ -653,14 +677,19 @@ async def rollback_journal_import(
             select(Product).where(Product.id.in_(created_ids), Product.id.not_in(others))
         ):
             product.is_active = False
-            deactivated += 1
+            deactivated.append(product.id)
 
     await imports.drop_refs(tenant_session, batch)
+    # Метка «деактивирован откатом» — повторный импорт восстановит эти карточки
+    for product_id in deactivated:
+        await imports.put_ref(
+            tenant_session, journal.ROLLBACK_MARK, str(product_id), product_id, batch
+        )
     imports.mark_rolled_back(batch, author)
     stats: dict[str, int] = {
         "movements": removed.rowcount,  # type: ignore[attr-defined]
         "alignments": len(alignments),
-        "deactivatedProducts": deactivated,
+        "deactivatedProducts": len(deactivated),
     }
     write_audit(
         tenant_session,

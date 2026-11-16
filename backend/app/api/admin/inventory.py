@@ -42,6 +42,7 @@ from app.models.shard import (
     StockMovement,
 )
 from app.services.audit import diff_fields, write_audit
+from app.services.inventory_journal import forget_rollback
 from app.services.product_sales import UNIT_NAMES, ProductSale
 from app.tenancy.deps import TenantSession
 
@@ -530,6 +531,9 @@ async def patch_product(
     changes = diff_fields(product, updates)
     for field, value in updates.items():
         setattr(product, field, value)
+    if "is_active" in updates:
+        # Активность поменяли вручную — импорт журнала больше не восстанавливает карточку сам
+        await forget_rollback(tenant_session, [product.id])
     if changes:
         write_audit(
             tenant_session,
@@ -554,6 +558,7 @@ async def delete_product(
     """Мягкое удаление: на товар ссылается история движений."""
     product = await _get_product(tenant_session, product_id)
     product.is_active = False
+    await forget_rollback(tenant_session, [product.id])
     write_audit(
         tenant_session,
         entity="product",
@@ -857,6 +862,14 @@ async def delete_category(
     values: dict[str, Any] = {"category_id": uncategorized.id}
     if mode == CategoryDeleteMode.DELETE_PRODUCTS:
         values["is_active"] = False
+        await forget_rollback(
+            tenant_session,
+            list(
+                await tenant_session.scalars(
+                    select(Product.id).where(Product.category_id == category.id)
+                )
+            ),
+        )
     moved = await tenant_session.execute(
         update(Product).where(Product.category_id == category.id).values(**values)
     )
@@ -1071,6 +1084,7 @@ async def import_products(
             for field, value in fields.items():
                 setattr(product, field, value)
             product.is_active = True
+            await forget_rollback(tenant_session, [product.id])
             await tenant_session.flush()
             updated += 1
         if quantity is not None and quantity != product.quantity:
