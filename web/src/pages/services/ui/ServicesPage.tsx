@@ -1,20 +1,41 @@
-import { AppstoreOutlined, EditOutlined, InboxOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  AppstoreOutlined,
+  DownOutlined,
+  EditOutlined,
+  ImportOutlined,
+  InboxOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
 import { PageContainer, type ProColumns, ProTable } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
-import { App, Badge, Button, InputNumber, Popconfirm, Select, Space, Tag, Typography } from 'antd';
+import {
+  App,
+  Badge,
+  Button,
+  Dropdown,
+  InputNumber,
+  Popconfirm,
+  Select,
+  Space,
+  Tag,
+  Typography,
+} from 'antd';
 import { useState } from 'react';
 
 import { errorMessage, type Schema } from '@/shared/api';
 import { useViewer } from '@/shared/auth';
 import { formatMoney } from '@/shared/lib';
 import { QueryErrorAlert } from '@/shared/ui';
+import { ImportHistoryDrawer } from '@/widgets/import-history';
 
+import { useExportAltegio } from '../api/altegio';
 import { useArchiveService } from '../api/services.mutations';
 import { serviceCategoriesQueryOptions, servicesListQueryOptions } from '../api/services.queries';
 import { groupByCategory } from '../model/group';
 import { statusLabels } from '../model/labels';
 import type { ServicesSearch } from '../model/search';
+import { AltegioImportModal } from './AltegioImportModal';
 import { CategoriesModal } from './CategoriesModal';
 import { ServiceFormModal } from './ServiceFormModal';
 
@@ -32,6 +53,15 @@ const groupKey = (categoryId: string) => `category:${categoryId}`;
 
 const route = getRouteApi('/_app/services');
 
+/** Счётчики пакета импорта услуг (stats в import_batches). */
+const IMPORT_STAT_LABELS = {
+  created: 'Створено',
+  updated: 'Оновлено',
+  categories: 'Нових категорій',
+  skipped: 'Пропущено',
+  masters: "Прив'язок майстрів",
+};
+
 export function ServicesPage() {
   const search = route.useSearch();
   const navigate = route.useNavigate();
@@ -42,6 +72,9 @@ export function ServicesPage() {
   const archive = useArchiveService();
   const [form, setForm] = useState<{ service?: Service } | null>(null);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const exportAltegio = useExportAltegio();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
   const rows: GroupRow[] = groupByCategory(data ?? [], categories).map((g) => ({
@@ -225,6 +258,31 @@ export function ServicesPage() {
               />
             </Space.Compact>,
             can.services.manage && (
+              <Dropdown
+                key="import"
+                trigger={['click']}
+                menu={{
+                  items: [
+                    { key: 'import', label: 'Імпорт з Altegio' },
+                    { key: 'export', label: 'Експорт у форматі Altegio' },
+                    { key: 'history', label: 'Історія імпорту' },
+                  ],
+                  onClick: ({ key }) => {
+                    if (key === 'import') setImportOpen(true);
+                    else if (key === 'history') setHistoryOpen(true);
+                    else
+                      exportAltegio.mutate(undefined, {
+                        onError: (e) => void message.error(errorMessage(e)),
+                      });
+                  },
+                }}
+              >
+                <Button icon={<ImportOutlined />} loading={exportAltegio.isPending}>
+                  Імпорт / експорт <DownOutlined />
+                </Button>
+              </Dropdown>
+            ),
+            can.services.manage && (
               <Button
                 key="categories"
                 icon={<AppstoreOutlined />}
@@ -256,6 +314,21 @@ export function ServicesPage() {
         onClose={() => {
           setCategoriesOpen(false);
         }}
+      />
+      {importOpen && (
+        <AltegioImportModal
+          onClose={() => {
+            setImportOpen(false);
+          }}
+        />
+      )}
+      <ImportHistoryDrawer
+        kind="services"
+        open={historyOpen}
+        onClose={() => {
+          setHistoryOpen(false);
+        }}
+        statLabels={IMPORT_STAT_LABELS}
       />
       <ServiceFormModal
         open={form !== null}
