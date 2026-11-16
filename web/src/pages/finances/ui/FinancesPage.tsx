@@ -1,13 +1,6 @@
-import {
-  DownloadOutlined,
-  DownOutlined,
-  FileExcelOutlined,
-  HistoryOutlined,
-  UploadOutlined,
-} from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
 import { getRouteApi } from '@tanstack/react-router';
-import { App, Button, Dropdown, Space } from 'antd';
+import { App, Space } from 'antd';
 import { useState } from 'react';
 
 import { errorMessage } from '@/shared/api';
@@ -22,6 +15,7 @@ import {
 import { type FinancesSearch, type FinanceTab, period, periodToApi } from '../model/search';
 import { DashboardTab } from './DashboardTab';
 import { DocumentsTab } from './DocumentsTab';
+import { type FinancesAction, FinancesActionsMenu } from './FinancesActionsMenu';
 import { JournalImportModal } from './JournalImportModal';
 import { MethodsTab } from './MethodsTab';
 import { OperationsTab } from './OperationsTab';
@@ -62,9 +56,11 @@ export function FinancesPage() {
   };
   const [from, to] = period(search);
   const props = { search, setSearch };
+  // Методи оплат — справочник, без периода: там только импорт журнала и история
+  const periodic = search.tab !== 'methods';
   const onError = (e: unknown) => void message.error(errorMessage(e));
 
-  const onMenu = (key: string) => {
+  const onMenu = (key: FinancesAction) => {
     if (key === 'report')
       void exportFinances
         .mutateAsync({ ...periodToApi(search), label: `${from}_${to}` })
@@ -85,9 +81,8 @@ export function FinancesPage() {
         void navigate({ search: { tab: tab as FinanceTab, from: search.from, to: search.to } })
       }
       extra={
-        // Методи оплат — справочник, без периода
-        search.tab !== 'methods' && (
-          <Space>
+        <Space>
+          {periodic && (
             <DateRangeFilter
               from={from}
               to={to}
@@ -96,34 +91,13 @@ export function FinancesPage() {
                 setSearch({ from: f, to: t, page: 1 });
               }}
             />
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  { key: 'report', icon: <DownloadOutlined />, label: 'Звіт по операціях' },
-                  {
-                    key: 'journal',
-                    icon: <FileExcelOutlined />,
-                    label: 'Журнал у форматі Altegio',
-                  },
-                  { type: 'divider' },
-                  { key: 'import', icon: <UploadOutlined />, label: 'Імпорт журналу з Altegio' },
-                  { key: 'history', icon: <HistoryOutlined />, label: 'Історія імпортів' },
-                ],
-                onClick: ({ key }) => {
-                  onMenu(key);
-                },
-              }}
-            >
-              <Button
-                icon={<DownloadOutlined />}
-                loading={exportFinances.isPending || exportJournal.isPending}
-              >
-                Експорт <DownOutlined />
-              </Button>
-            </Dropdown>
-          </Space>
-        )
+          )}
+          <FinancesActionsMenu
+            periodic={periodic}
+            exporting={exportFinances.isPending || exportJournal.isPending}
+            onSelect={onMenu}
+          />
+        </Space>
       }
     >
       {search.tab === 'overview' && <DashboardTab search={search} />}
