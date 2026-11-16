@@ -914,6 +914,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Imports */
+        get: operations["list_imports_api_admin_v1_imports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/inventory/categories": {
         parameters: {
             query?: never;
@@ -4126,6 +4143,12 @@ export interface components {
             data: components["schemas"]["ExpenseCategoryOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[list[ImportBatchOut]] */
+        Envelope_list_ImportBatchOut__: {
+            /** Data */
+            data: components["schemas"]["ImportBatchOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[list[LoyaltyCardOut]] */
         Envelope_list_LoyaltyCardOut__: {
             /** Data */
@@ -4519,6 +4542,47 @@ export interface components {
             /** User Id */
             user_id: string | null;
         };
+        /** ImportBatchOut */
+        ImportBatchOut: {
+            author: components["schemas"]["PersonRef"];
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Errors */
+            errors: string[];
+            /** Filename */
+            fileName: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["ImportKind"];
+            /** Periodfrom */
+            periodFrom: string | null;
+            /** Periodto */
+            periodTo: string | null;
+            /** Rolledbackat */
+            rolledBackAt: string | null;
+            rolledBackBy: components["schemas"]["PersonRef"] | null;
+            /** Stats */
+            stats: {
+                [key: string]: unknown;
+            };
+            status: components["schemas"]["ImportBatchStatus"];
+        };
+        /**
+         * ImportBatchStatus
+         * @enum {string}
+         */
+        ImportBatchStatus: "completed" | "rolled_back";
+        /**
+         * ImportKind
+         * @enum {string}
+         */
+        ImportKind: "services" | "inventory" | "finances";
         /** ImportReportOut */
         ImportReportOut: {
             /** Created */
@@ -9072,6 +9136,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_CheckoutOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_imports_api_admin_v1_imports_get: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["ImportKind"];
+                page?: number;
+                perPage?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_ImportBatchOut__"];
                 };
             };
             /** @description Validation Error */

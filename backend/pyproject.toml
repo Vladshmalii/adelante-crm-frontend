@@ -21,6 +21,8 @@ dependencies = [
     "websockets>=17",
     "python-multipart>=0.0.20",
     "openpyxl>=3.1",
+    # Выгрузки Altegio — старый .xls (BIFF8); openpyxl его не читает
+    "xlrd>=2.0",
     # kombu 5.7 импортирует packaging, но не объявляет его в зависимостях — без него падают worker/beat
     "packaging>=24",
 ]

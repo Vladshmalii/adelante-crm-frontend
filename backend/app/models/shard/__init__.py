@@ -22,6 +22,13 @@ from app.models.shard.finance import (
     ReceiptStatus,
     ReceiptSubscriptionLine,
 )
+from app.models.shard.imports import (
+    ExternalRef,
+    ImportBatch,
+    ImportBatchStatus,
+    ImportKind,
+    ImportSource,
+)
 from app.models.shard.inventory import (
     InventoryCategory,
     MovementType,
@@ -69,8 +76,13 @@ __all__ = [
     "DocumentStatus",
     "DocumentType",
     "ExpenseCategory",
+    "ExternalRef",
     "FinanceDocument",
     "FinanceOperation",
+    "ImportBatch",
+    "ImportBatchStatus",
+    "ImportKind",
+    "ImportSource",
     "InventoryCategory",
     "MovementType",
     "OperationStatus",
