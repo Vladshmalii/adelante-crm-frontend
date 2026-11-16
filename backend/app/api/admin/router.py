@@ -9,6 +9,7 @@ from app.api.admin.calendar import router as calendar_router
 from app.api.admin.certificates import router as certificates_router
 from app.api.admin.checkout import router as checkout_router
 from app.api.admin.clients import router as clients_router
+from app.api.admin.finance_journal import router as finance_journal_router
 from app.api.admin.finances import router as finances_router
 from app.api.admin.finances import sales_router as finances_sales_router
 from app.api.admin.imports import router as imports_router
@@ -40,6 +41,7 @@ router.include_router(reviews_router)
 router.include_router(audit_router)
 router.include_router(checkout_router)
 router.include_router(finances_router)
+router.include_router(finance_journal_router)
 router.include_router(finances_sales_router)
 router.include_router(inventory_router)
 router.include_router(imports_router)
