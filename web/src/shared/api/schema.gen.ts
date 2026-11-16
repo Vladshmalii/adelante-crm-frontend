@@ -1786,6 +1786,66 @@ export interface paths {
         patch: operations["rename_category_api_admin_v1_services_categories__category_id__patch"];
         trace?: never;
     };
+    "/api/admin/v1/services/export/altegio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Altegio
+         * @description Каталог в формате выгрузки Altegio (.xlsx): активные и неактивные услуги.
+         */
+        get: operations["export_altegio_api_admin_v1_services_export_altegio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/services/import/altegio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Commit Altegio Import
+         * @description Импорт каталога: одна транзакция шарда, пакет import_batches(kind=services).
+         */
+        post: operations["commit_altegio_import_api_admin_v1_services_import_altegio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/services/import/altegio/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Altegio Import
+         * @description Разбор файла и сопоставление с каталогом. Ничего не пишет в БД.
+         */
+        post: operations["preview_altegio_import_api_admin_v1_services_import_altegio_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/settings/notifications": {
         parameters: {
             query?: never;
@@ -2733,6 +2793,17 @@ export interface components {
             /** Dates */
             dates: string[];
         };
+        /** Body_commit_altegio_import_api_admin_v1_services_import_altegio_post */
+        Body_commit_altegio_import_api_admin_v1_services_import_altegio_post: {
+            /** File */
+            file: string;
+            /**
+             * Options
+             * @description ServicesImportOptionsIn как JSON-строка
+             * @default {}
+             */
+            options: string;
+        };
         /** Body_import_clients_api_admin_v1_clients_import_post */
         Body_import_clients_api_admin_v1_clients_import_post: {
             /** File */
@@ -2740,6 +2811,11 @@ export interface components {
         };
         /** Body_import_products_api_admin_v1_inventory_import_post */
         Body_import_products_api_admin_v1_inventory_import_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_preview_altegio_import_api_admin_v1_services_import_altegio_preview_post */
+        Body_preview_altegio_import_api_admin_v1_services_import_altegio_preview_post: {
             /** File */
             file: string;
         };
@@ -4359,6 +4435,16 @@ export interface components {
         /** Envelope[ServiceOut] */
         Envelope_ServiceOut_: {
             data: components["schemas"]["app__api__admin__services__ServiceOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[ServicesImportPreviewOut] */
+        Envelope_ServicesImportPreviewOut_: {
+            data: components["schemas"]["ServicesImportPreviewOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[ServicesImportResultOut] */
+        Envelope_ServicesImportResultOut_: {
+            data: components["schemas"]["ServicesImportResultOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[ServicesOut] */
@@ -6143,6 +6229,123 @@ export interface components {
             /** Subscriptionvalue */
             subscriptionValue?: string | null;
         };
+        /** ServicesImportCategoryOut */
+        ServicesImportCategoryOut: {
+            /** Existingcategoryid */
+            existingCategoryId: string | null;
+            /** Lookslikematerials */
+            looksLikeMaterials: boolean;
+            /** Name */
+            name: string;
+            /** Servicescount */
+            servicesCount: number;
+        };
+        /** ServicesImportMasterOut */
+        ServicesImportMasterOut: {
+            /** Categories */
+            categories: string[];
+            /** Externalid */
+            externalId: string;
+            /** Mappedmasterid */
+            mappedMasterId: string | null;
+            /** Sampleservices */
+            sampleServices: string[];
+            /** Servicescount */
+            servicesCount: number;
+        };
+        /** ServicesImportMatchOut */
+        ServicesImportMatchOut: {
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "ref" | "uuid" | "name";
+            /** Name */
+            name: string;
+            /**
+             * Serviceid
+             * Format: uuid
+             */
+            serviceId: string;
+        };
+        /** ServicesImportOverrideOut */
+        ServicesImportOverrideOut: {
+            /** Durationminutes */
+            durationMinutes: number;
+            /** Masterexternalids */
+            masterExternalIds: string[];
+            /** Pricefrom */
+            priceFrom: string;
+            /** Priceto */
+            priceTo: string;
+        };
+        /** ServicesImportPreviewOut */
+        ServicesImportPreviewOut: {
+            /** Categories */
+            categories: components["schemas"]["ServicesImportCategoryOut"][];
+            /** Errors */
+            errors: string[];
+            /** Masters */
+            masters: components["schemas"]["ServicesImportMasterOut"][];
+            /** Services */
+            services: components["schemas"]["ServicesImportServiceOut"][];
+        };
+        /** ServicesImportResultOut */
+        ServicesImportResultOut: {
+            /** Archivedservices */
+            archivedServices: number;
+            /**
+             * Batchid
+             * Format: uuid
+             */
+            batchId: string;
+            /** Createdcategories */
+            createdCategories: number;
+            /** Createdservices */
+            createdServices: number;
+            /** Errors */
+            errors: string[];
+            /** Linkedmasters */
+            linkedMasters: number;
+            /** Skippedservices */
+            skippedServices: number;
+            /** Updatedservices */
+            updatedServices: number;
+        };
+        /** ServicesImportServiceOut */
+        ServicesImportServiceOut: {
+            /** Category */
+            category: string;
+            /** Description */
+            description: string | null;
+            /** Durationminutes */
+            durationMinutes: number;
+            /** Externalid */
+            externalId: string;
+            /** Masterexternalids */
+            masterExternalIds: string[];
+            /** Masteroverrides */
+            masterOverrides: components["schemas"]["ServicesImportOverrideOut"][];
+            match: components["schemas"]["ServicesImportMatchOut"] | null;
+            /** Name */
+            name: string;
+            /** Pricefrom */
+            priceFrom: string;
+            /** Priceto */
+            priceTo: string;
+            /** Warnings */
+            warnings: components["schemas"]["ServicesImportWarning"][];
+        };
+        /**
+         * ServicesImportWarning
+         * @enum {string}
+         */
+        ServicesImportWarning: "zero_duration" | "price_range" | "online_name_differs" | "master_overrides";
         /** ServicesOut */
         ServicesOut: {
             /** Categories */
@@ -11153,6 +11356,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["app__api__schemas__Envelope_CategoryOut___1"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_altegio_api_admin_v1_services_export_altegio_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commit_altegio_import_api_admin_v1_services_import_altegio_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_commit_altegio_import_api_admin_v1_services_import_altegio_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ServicesImportResultOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_altegio_import_api_admin_v1_services_import_altegio_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_altegio_import_api_admin_v1_services_import_altegio_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ServicesImportPreviewOut_"];
                 };
             };
             /** @description Validation Error */

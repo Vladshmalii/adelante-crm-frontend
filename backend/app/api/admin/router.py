@@ -18,6 +18,7 @@ from app.api.admin.records import router as records_router
 from app.api.admin.reports import router as reports_router
 from app.api.admin.reviews import router as reviews_router
 from app.api.admin.services import router as services_router
+from app.api.admin.services_altegio import router as services_altegio_router
 from app.api.admin.settings import router as settings_router
 from app.api.admin.shifts import router as shifts_router
 from app.api.admin.staff import router as staff_router
@@ -36,6 +37,7 @@ router.include_router(loyalty_router)
 router.include_router(certificates_router)
 router.include_router(subscriptions_router)
 router.include_router(services_router)
+router.include_router(services_altegio_router)
 router.include_router(reviews_router)
 router.include_router(audit_router)
 router.include_router(checkout_router)
