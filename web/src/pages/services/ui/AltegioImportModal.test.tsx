@@ -30,6 +30,19 @@ const PREVIEW: AltegioPreview = {
       warnings: ['price_range'],
     },
     {
+      externalId: '30',
+      name: 'Стрижка архівна',
+      category: 'Перукарські',
+      priceFrom: '300.00',
+      priceTo: '300.00',
+      durationMinutes: 30,
+      description: null,
+      masterExternalIds: ['111'],
+      masterOverrides: [],
+      match: { serviceId: 's30', name: 'Стрижка архівна', by: 'ref', archived: true },
+      warnings: [],
+    },
+    {
       externalId: '20',
       name: 'Фарба',
       category: 'Фарби',
@@ -67,7 +80,8 @@ const RESULT: AltegioImportResult = {
   createdServices: 1,
   updatedServices: 0,
   createdCategories: 1,
-  skippedServices: 1,
+  skippedServices: 2,
+  archivedServices: 1,
   linkedMasters: 1,
   errors: [],
 };
@@ -154,14 +168,19 @@ describe('AltegioImportModal', () => {
     if (!haircut) throw new Error('нет строки услуги');
     expect(within(haircut).getByText('Петренко Ольга')).toBeInTheDocument();
     expect(within(haircut).getByText("+1 без прив'язки")).toBeInTheDocument();
+    // Архивная услуга — тег пропуска, в итоге среди пропущенных
+    const archivedRow = screen.getByText('Стрижка архівна').closest('tr');
+    if (!archivedRow) throw new Error('нет строки архивной услуги');
+    expect(within(archivedRow).getByText('В архіві — пропуск')).toBeInTheDocument();
+    expect(archivedRow).toHaveStyle({ opacity: '0.45' });
     expect(
-      screen.getByText('Буде створено 1 · оновлено 0 · пропущено 1 · нових категорій 1'),
+      screen.getByText('Буде створено 1 · оновлено 0 · пропущено 2 · нових категорій 1'),
     ).toBeInTheDocument();
 
     // Включение категории меняет итог
     await user.click(screen.getByRole('checkbox', { name: /Фарби/ }));
     expect(
-      screen.getByText('Буде створено 2 · оновлено 0 · пропущено 0 · нових категорій 2'),
+      screen.getByText('Буде створено 2 · оновлено 0 · пропущено 1 · нових категорій 2'),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: /Фарби/ }));
 

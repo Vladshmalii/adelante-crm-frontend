@@ -6256,6 +6256,11 @@ export interface components {
         /** ServicesImportMatchOut */
         ServicesImportMatchOut: {
             /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+            /**
              * By
              * @enum {string}
              */
@@ -6292,6 +6297,8 @@ export interface components {
         };
         /** ServicesImportResultOut */
         ServicesImportResultOut: {
+            /** Archivedservices */
+            archivedServices: number;
             /**
              * Batchid
              * Format: uuid

@@ -47,6 +47,7 @@ import {
   filterServices,
   groupServices,
   initialOptions,
+  isArchived,
   mappedCount,
   type ServiceFilter,
   serviceFilterLabels,
@@ -386,7 +387,7 @@ function ReviewStep(props: {
     children: block.services.map((s) => ({
       key: s.externalId,
       service: s,
-      skipped: block.skipped,
+      skipped: block.skipped || isArchived(s),
     })),
   }));
   const withOverrides = preview.services.filter((s) => s.masterOverrides.length > 0);
@@ -584,7 +585,13 @@ function ServiceName({ service }: { service: AltegioService }) {
   return (
     <Space size={6}>
       <span>{service.name}</span>
-      {match ? (
+      {match?.archived ? (
+        <Tooltip
+          title={`Послуга «${match.name}» в архіві — імпорт її не змінить і не створить нову`}
+        >
+          <Tag>В архіві — пропуск</Tag>
+        </Tooltip>
+      ) : match ? (
         <Tooltip title={`Оновить послугу «${match.name}»`}>
           <Tag color="blue">Оновлення</Tag>
         </Tooltip>
@@ -617,7 +624,7 @@ function ResultStep({ result }: { result: AltegioImportResult }) {
     <Result
       status={result.errors.length ? 'warning' : 'success'}
       title="Імпорт завершено"
-      subTitle={`Створено ${result.createdServices} · оновлено ${result.updatedServices} · пропущено ${result.skippedServices} · нових категорій ${result.createdCategories} · прив'язок майстрів ${result.linkedMasters}`}
+      subTitle={`Створено ${result.createdServices} · оновлено ${result.updatedServices} · пропущено ${result.skippedServices}${result.archivedServices ? ` (з них в архіві ${result.archivedServices})` : ''} · нових категорій ${result.createdCategories} · прив'язок майстрів ${result.linkedMasters}`}
     >
       {result.errors.length > 0 && (
         <Alert

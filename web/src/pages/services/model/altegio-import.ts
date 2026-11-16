@@ -47,18 +47,28 @@ export interface ImportSummary {
   total: number;
 }
 
+/** Найдена по ссылке или UUID, но в архиве: импорт её пропускает (архивировали намеренно). */
+export const isArchived = (service: AltegioService) => service.match?.archived === true;
+
+/** Пропущенные — услуги снятых категорий и архивные. */
 export function summarize(preview: AltegioPreview, skipCategories: string[]): ImportSummary {
   const skip = new Set(skipCategories);
   let created = 0;
   let updated = 0;
   let skipped = 0;
+  const importing = new Set<string>();
   for (const s of preview.services) {
-    if (skip.has(s.category)) skipped += 1;
-    else if (s.match) updated += 1;
+    if (skip.has(s.category) || isArchived(s)) {
+      skipped += 1;
+      continue;
+    }
+    importing.add(s.category);
+    if (s.match) updated += 1;
     else created += 1;
   }
+  // Категория создаётся, только если в неё попадёт хотя бы одна услуга
   const newCategories = preview.categories.filter(
-    (c) => !skip.has(c.name) && !c.existingCategoryId,
+    (c) => importing.has(c.name) && !c.existingCategoryId,
   ).length;
   return { created, updated, skipped, newCategories, total: created + updated };
 }
@@ -95,7 +105,7 @@ export function filterServices(
     case 'new':
       return services.filter((s) => !s.match);
     case 'update':
-      return services.filter((s) => s.match);
+      return services.filter((s) => s.match && !isArchived(s));
     case 'warnings':
       return services.filter((s) => s.warnings.length > 0);
     default:

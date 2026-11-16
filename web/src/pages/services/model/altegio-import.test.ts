@@ -6,6 +6,7 @@ import {
   filterServices,
   groupServices,
   initialOptions,
+  isArchived,
   mappedCount,
   serviceMasters,
   summarize,
@@ -31,16 +32,24 @@ const preview: AltegioPreview = {
     { name: 'Перукарські', servicesCount: 2, existingCategoryId: 'c1', looksLikeMaterials: false },
     { name: 'Манікюр', servicesCount: 1, existingCategoryId: null, looksLikeMaterials: false },
     { name: 'Фарби', servicesCount: 1, existingCategoryId: null, looksLikeMaterials: true },
+    { name: 'Візаж', servicesCount: 1, existingCategoryId: null, looksLikeMaterials: false },
   ],
   services: [
     service({
       externalId: '1',
-      match: { serviceId: 's1', name: 'Стрижка', by: 'ref' },
+      match: { serviceId: 's1', name: 'Стрижка', by: 'ref', archived: false },
       masterExternalIds: ['m1', 'm2', 'm3'],
     }),
     service({ externalId: '2', name: 'Укладка', warnings: ['price_range'] }),
     service({ externalId: '3', name: 'Манікюр', category: 'Манікюр' }),
     service({ externalId: '4', name: 'Фарба', category: 'Фарби', durationMinutes: 0 }),
+    // Архивная: пропускается, её новая категория не создаётся
+    service({
+      externalId: '5',
+      name: 'Макіяж',
+      category: 'Візаж',
+      match: { serviceId: 's5', name: 'Макіяж', by: 'ref', archived: true },
+    }),
   ],
   masters: [
     {
@@ -70,18 +79,19 @@ describe('altegio import model', () => {
     expect(mappedCount(options.masters)).toBe(1);
   });
 
-  it('итог зависит от снятых категорий', () => {
+  it('итог зависит от снятых категорий, архивные — в пропущенных', () => {
+    expect(preview.services.filter(isArchived).map((s) => s.externalId)).toEqual(['5']);
     expect(summarize(preview, ['Фарби'])).toEqual({
       created: 2,
       updated: 1,
-      skipped: 1,
+      skipped: 2,
       newCategories: 1,
       total: 3,
     });
     expect(summarize(preview, ['Фарби', 'Манікюр'])).toEqual({
       created: 1,
       updated: 1,
-      skipped: 2,
+      skipped: 3,
       newCategories: 0,
       total: 2,
     });
@@ -107,6 +117,7 @@ describe('altegio import model', () => {
       ['Перукарські', 2, false],
       ['Манікюр', 1, false],
       ['Фарби', 1, true],
+      ['Візаж', 1, false],
     ]);
   });
 });
