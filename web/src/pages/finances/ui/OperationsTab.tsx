@@ -43,7 +43,10 @@ export function OperationsTab({ search, setSearch }: TabProps) {
       title: 'Тип',
       key: 'type',
       render: (_, o) => (
-        <Tag color={operationTypeLabels[o.type].color}>{operationTypeLabels[o.type].text}</Tag>
+        <Space size={4}>
+          <Tag color={operationTypeLabels[o.type].color}>{operationTypeLabels[o.type].text}</Tag>
+          {o.importBatchId && <Tag title="Імпортовано з журналу Altegio">Altegio</Tag>}
+        </Space>
       ),
     },
     {
@@ -62,7 +65,23 @@ export function OperationsTab({ search, setSearch }: TabProps) {
       key: 'category',
       render: (_, o) => (o.category ? (incomeCategoryLabels[o.category] ?? o.category) : '—'),
     },
-    { title: 'Опис', dataIndex: 'description', ellipsis: true },
+    {
+      title: 'Опис',
+      key: 'description',
+      render: (_, o) => {
+        const source = [o.counterparty, o.documentNumber && `№ ${o.documentNumber}`]
+          .filter(Boolean)
+          .join(' · ');
+        return (
+          <Space orientation="vertical" size={0}>
+            <Typography.Text ellipsis style={{ maxWidth: 280 }} title={o.description ?? undefined}>
+              {o.description?.trim() ? o.description : '—'}
+            </Typography.Text>
+            {source && <Typography.Text type="secondary">{source}</Typography.Text>}
+          </Space>
+        );
+      },
+    },
     { title: 'Метод', key: 'method', render: (_, o) => o.paymentMethod?.name ?? '—' },
     {
       title: 'Каса',

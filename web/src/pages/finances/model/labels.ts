@@ -43,6 +43,7 @@ export const incomeCategoryLabels: Record<string, string | undefined> = {
   services: 'Послуги',
   sales: 'Продажі',
   certificates: 'Продаж сертифікатів',
+  subscriptions: 'Продаж абонементів',
 };
 
 export const receiptStatusLabels: Record<Schema<'ReceiptStatus'>, Label> = {
