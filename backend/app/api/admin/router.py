@@ -13,6 +13,7 @@ from app.api.admin.finances import router as finances_router
 from app.api.admin.finances import sales_router as finances_sales_router
 from app.api.admin.imports import router as imports_router
 from app.api.admin.inventory import router as inventory_router
+from app.api.admin.inventory_journal import router as inventory_journal_router
 from app.api.admin.loyalty import router as loyalty_router
 from app.api.admin.records import router as records_router
 from app.api.admin.reports import router as reports_router
@@ -44,6 +45,7 @@ router.include_router(checkout_router)
 router.include_router(finances_router)
 router.include_router(finances_sales_router)
 router.include_router(inventory_router)
+router.include_router(inventory_journal_router)
 router.include_router(imports_router)
 router.include_router(reports_router)
 router.include_router(settings_router)

@@ -2,7 +2,10 @@ import {
   AppstoreOutlined,
   DeleteOutlined,
   DownloadOutlined,
+  CloudDownloadOutlined,
+  CloudUploadOutlined,
   EditOutlined,
+  FileSearchOutlined,
   HistoryOutlined,
   MoreOutlined,
   PlusOutlined,
@@ -24,8 +27,13 @@ import { useState } from 'react';
 import { errorMessage, type Schema } from '@/shared/api';
 import { formatMoney, formatQuantity, formatUnitPrice, packageBreakdown } from '@/shared/lib';
 import { QueryErrorAlert } from '@/shared/ui';
+import { ImportHistoryDrawer } from '@/widgets/import-history';
 
-import { useDeleteProduct, useRestoreProduct } from '../api/inventory.mutations';
+import {
+  useDeleteProduct,
+  useRestoreProduct,
+  useRollbackJournalImport,
+} from '../api/inventory.mutations';
 import {
   inventoryCategoriesQueryOptions,
   inventorySummaryQueryOptions,
@@ -36,12 +44,25 @@ import type { InventorySearch } from '../model/search';
 import { CategoriesModal } from './CategoriesModal';
 import { InventoryExportModal } from './InventoryExportModal';
 import { InventoryImportModal } from './InventoryImportModal';
+import { JournalExportModal } from './JournalExportModal';
+import { JournalImportModal } from './JournalImportModal';
 import { MovementFormModal } from './MovementFormModal';
 import { MovementsDrawer } from './MovementsDrawer';
 import { ProductFormModal } from './ProductFormModal';
 
 type Product = Schema<'ProductOut'>;
 type Sort = NonNullable<InventorySearch['sort']>;
+type Dialog =
+  'categories' | 'import' | 'export' | 'journalImport' | 'journalExport' | 'importHistory';
+
+/** Подписи счётчиков пакета импорта журнала в «Історії імпортів». */
+const JOURNAL_STAT_LABELS = {
+  movements: 'Операцій',
+  duplicates: 'Пропущено',
+  createdProducts: 'Нових товарів',
+  adjustedProducts: 'Вирівняно',
+  restoredProducts: 'Відновлено',
+};
 
 const route = getRouteApi('/_app/inventory');
 
@@ -70,11 +91,12 @@ export function InventoryPage() {
   const { data: categories = [] } = useQuery(inventoryCategoriesQueryOptions());
   const remove = useDeleteProduct();
   const restore = useRestoreProduct();
+  const rollbackJournal = useRollbackJournalImport();
 
   const [form, setForm] = useState<{ product?: Product } | null>(null);
   const [moving, setMoving] = useState<Product>();
   const [history, setHistory] = useState<Product>();
-  const [dialog, setDialog] = useState<'categories' | 'import' | 'export' | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
 
   const setSearch = (patch: Partial<InventorySearch>) =>
     navigate({ search: (prev) => ({ ...prev, ...patch }) });
@@ -353,9 +375,21 @@ export function InventoryPage() {
                 items: [
                   { key: 'import', icon: <UploadOutlined />, label: 'Імпорт з Excel' },
                   { key: 'export', icon: <DownloadOutlined />, label: 'Експорт в Excel' },
+                  { type: 'divider' },
+                  {
+                    key: 'journalImport',
+                    icon: <CloudUploadOutlined />,
+                    label: 'Імпорт журналу з Altegio',
+                  },
+                  {
+                    key: 'journalExport',
+                    icon: <CloudDownloadOutlined />,
+                    label: 'Експорт журналу (Altegio)',
+                  },
+                  { key: 'importHistory', icon: <FileSearchOutlined />, label: 'Історія імпортів' },
                 ],
                 onClick: ({ key }) => {
-                  setDialog(key as 'import' | 'export');
+                  setDialog(key as Dialog);
                 },
               }}
             >
@@ -405,6 +439,27 @@ export function InventoryPage() {
         onClose={() => {
           setDialog(null);
         }}
+      />
+      <JournalImportModal
+        open={dialog === 'journalImport'}
+        onClose={() => {
+          setDialog(null);
+        }}
+      />
+      <JournalExportModal
+        open={dialog === 'journalExport'}
+        onClose={() => {
+          setDialog(null);
+        }}
+      />
+      <ImportHistoryDrawer
+        kind="inventory"
+        open={dialog === 'importHistory'}
+        onClose={() => {
+          setDialog(null);
+        }}
+        onRollback={(batchId) => rollbackJournal.mutateAsync(batchId)}
+        statLabels={JOURNAL_STAT_LABELS}
       />
       <InventoryExportModal
         open={dialog === 'export'}

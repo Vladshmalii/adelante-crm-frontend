@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api, type Schema, unwrap } from '@/shared/api';
-import { saveBlob } from '@/shared/lib';
+import { dayRangeToApi, saveBlob } from '@/shared/lib';
+import { importKeys } from '@/widgets/import-history';
 
 import { inventoryKeys } from './inventory.queries';
 
@@ -143,6 +144,90 @@ export function useExportInventory() {
         }),
       );
       saveBlob(blob, 'inventory.xlsx');
+    },
+  });
+}
+
+// --- Журнал складских операций Altegio (backend/docs/altegio-inventory.md) ---------------
+
+export type JournalPreview = Schema<'InventoryJournalPreviewOut'>;
+export type JournalImportResult = Schema<'InventoryJournalImportOut'>;
+
+/** Проверка файла журнала: ничего не пишет; warehouse — склад файла (по умолчанию — самый большой). */
+export function useJournalPreview() {
+  return useMutation({
+    mutationFn: async ({ file, warehouse }: { file: File; warehouse?: string | null }) => {
+      const form = new FormData();
+      form.append('file', file);
+      if (warehouse) form.append('warehouse', warehouse);
+      return unwrap(
+        await api.POST('/api/admin/v1/inventory/journal/import/preview', {
+          body: form as unknown as Schema<'Body_preview_journal_import_api_admin_v1_inventory_journal_import_preview_post'>,
+        }),
+      ).data;
+    },
+  });
+}
+
+export function useJournalImport() {
+  const invalidate = useInvalidateInventory();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      file,
+      warehouse,
+      updateBalances,
+    }: {
+      file: File;
+      warehouse?: string | null;
+      updateBalances: boolean;
+    }) => {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('options', JSON.stringify({ warehouse: warehouse ?? null, updateBalances }));
+      return unwrap(
+        await api.POST('/api/admin/v1/inventory/journal/import', {
+          body: form as unknown as Schema<'Body_import_journal_api_admin_v1_inventory_journal_import_post'>,
+        }),
+      ).data;
+    },
+    onSuccess: () =>
+      Promise.all([invalidate(), queryClient.invalidateQueries({ queryKey: importKeys.all })]),
+  });
+}
+
+/** Откат импорта журнала; историю импортов виджет инвалидирует сам. */
+export function useRollbackJournalImport() {
+  const invalidate = useInvalidateInventory();
+  return useMutation({
+    mutationFn: async (batchId: string) =>
+      unwrap(
+        await api.POST('/api/admin/v1/inventory/imports/{batch_id}/rollback', {
+          params: { path: { batch_id: batchId } },
+        }),
+      ).data,
+    onSuccess: invalidate,
+  });
+}
+
+/** Имя файла как у Altegio: `Складські_операції_з_05_10_2026_по_06_11_2026.xlsx`. */
+export const journalFileName = (from: string, to: string) => {
+  const day = (d: string) => d.split('-').reverse().join('_');
+  return `Складські_операції_з_${day(from)}_по_${day(to)}.xlsx`;
+};
+
+export function useExportJournal() {
+  return useMutation({
+    /** from, to — дни `YYYY-MM-DD` включительно, в поясе салона. */
+    mutationFn: async ({ from, to }: { from: string; to: string }) => {
+      const { dateFrom, dateTo } = dayRangeToApi(from, to);
+      const blob = unwrap(
+        await api.GET('/api/admin/v1/inventory/journal/export', {
+          params: { query: { dateFrom: dateFrom ?? '', dateTo: dateTo ?? '' } },
+          parseAs: 'blob',
+        }),
+      );
+      saveBlob(blob, journalFileName(from, to));
     },
   });
 }
