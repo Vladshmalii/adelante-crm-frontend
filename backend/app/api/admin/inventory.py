@@ -597,6 +597,13 @@ class MovementOut(ApiModel):
     record_id: uuid.UUID | None
     author: PersonRef
     created_at: datetime
+    # Импорт журнала из Altegio (altegio-inventory.md): false — историческая операция,
+    # остаток не меняла; quantity_after — как в файле. Отменить её нельзя
+    affects_stock: bool = True
+    import_batch_id: uuid.UUID | None = None
+    counterparty: str | None = None
+    cost_amount: Decimal | None = None
+    external_purpose: str | None = None
 
 
 def _movement_out(m: StockMovement) -> MovementOut:
@@ -610,6 +617,11 @@ def _movement_out(m: StockMovement) -> MovementOut:
         record_id=m.record_id,
         author=PersonRef(id=str(m.author_id) if m.author_id else None, name=m.author_name),
         created_at=m.created_at,
+        affects_stock=m.affects_stock,
+        import_batch_id=m.import_batch_id,
+        counterparty=m.counterparty,
+        cost_amount=m.cost_amount,
+        external_purpose=m.external_purpose,
     )
 
 
@@ -1154,6 +1166,8 @@ async def export_products(
 
 # --- Расходники записи ------------------------------------------------------
 
+HISTORICAL_MOVEMENT = "Операцію з імпортованої історії скасувати не можна — відкотіть імпорт"
+
 
 class ConsumableOut(ApiModel):
     movement_id: uuid.UUID
@@ -1193,12 +1207,15 @@ def _person(author_id: uuid.UUID | None, name: str | None) -> PersonRef:
 
 
 async def _consumables(tenant_session: AsyncSession, record_id: uuid.UUID) -> list[ConsumableOut]:
-    """Списания по записи; отменённые остаются в списке с cancelled=true."""
+    """Списания по записи; отменённые остаются в списке с cancelled=true.
+
+    Исторические движения из импорта (affects_stock=false) без записи; фильтр — на всякий случай.
+    """
     movements = (
         await tenant_session.execute(
             select(StockMovement, Product)
             .join(Product, Product.id == StockMovement.product_id)
-            .where(StockMovement.record_id == record_id)
+            .where(StockMovement.record_id == record_id, StockMovement.affects_stock.is_(True))
             .order_by(StockMovement.created_at)
         )
     ).all()
@@ -1309,6 +1326,8 @@ async def cancel_consumable(
     """
     record = await _record_for_consumables(tenant_session, record_id, user)
     movement = await tenant_session.get(StockMovement, movement_id)
+    if movement is not None and not movement.affects_stock:
+        raise HTTPException(409, HISTORICAL_MOVEMENT)
     if (
         movement is None
         or movement.record_id != record.id
