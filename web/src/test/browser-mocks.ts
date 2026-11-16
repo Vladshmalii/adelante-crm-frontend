@@ -14,3 +14,16 @@ Object.defineProperty(window, 'matchMedia', {
 });
 
 window.scrollTo = () => undefined;
+
+// Выпадающие списки antd и ProTable меряют себя через ResizeObserver.
+window.ResizeObserver = class {
+  observe() {
+    return undefined;
+  }
+  unobserve() {
+    return undefined;
+  }
+  disconnect() {
+    return undefined;
+  }
+};

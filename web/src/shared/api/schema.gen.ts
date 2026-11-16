@@ -749,6 +749,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/finances/imports/{batch_id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback Journal Import
+         * @description Откат: операции пакета (вместе с выравниваниями) удаляются, кассы и категории остаются.
+         */
+        post: operations["rollback_journal_import_api_admin_v1_finances_imports__batch_id__rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/finances/journal/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Journal
+         * @description Журнал в формате Altegio: строка на операцию, перевод — две строки.
+         */
+        get: operations["export_journal_api_admin_v1_finances_journal_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/finances/journal/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Journal
+         * @description Импорт журнала одной транзакцией: кассы, категории, выравнивание, операции.
+         */
+        post: operations["import_journal_api_admin_v1_finances_journal_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/finances/journal/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Journal Import
+         * @description Разбор файла и сопоставление с салоном. Ничего не пишет.
+         */
+        post: operations["preview_journal_import_api_admin_v1_finances_journal_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/finances/locations": {
         parameters: {
             query?: never;
@@ -2891,6 +2971,13 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_import_journal_api_admin_v1_finances_journal_import_post */
+        Body_import_journal_api_admin_v1_finances_journal_import_post: {
+            /** File */
+            file: string;
+            /** Options */
+            options?: string | null;
+        };
         /** Body_import_journal_api_admin_v1_inventory_journal_import_post */
         Body_import_journal_api_admin_v1_inventory_journal_import_post: {
             /** File */
@@ -2908,6 +2995,11 @@ export interface components {
         };
         /** Body_preview_altegio_import_api_admin_v1_services_import_altegio_preview_post */
         Body_preview_altegio_import_api_admin_v1_services_import_altegio_preview_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_preview_journal_import_api_admin_v1_finances_journal_import_preview_post */
+        Body_preview_journal_import_api_admin_v1_finances_journal_import_preview_post: {
             /** File */
             file: string;
         };
@@ -4227,6 +4319,16 @@ export interface components {
             data: components["schemas"]["FillReportOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[FinanceJournalImportOut] */
+        Envelope_FinanceJournalImportOut_: {
+            data: components["schemas"]["FinanceJournalImportOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[FinanceJournalPreviewOut] */
+        Envelope_FinanceJournalPreviewOut_: {
+            data: components["schemas"]["FinanceJournalPreviewOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[GeneratedNumberOut] */
         Envelope_GeneratedNumberOut_: {
             data: components["schemas"]["GeneratedNumberOut"];
@@ -4686,6 +4788,92 @@ export interface components {
             skipped: components["schemas"]["SkippedOut"][];
             /** Updated */
             updated: number;
+        };
+        /** FinanceJournalImportOut */
+        FinanceJournalImportOut: {
+            /** Adjustments */
+            adjustments: number;
+            /**
+             * Batchid
+             * Format: uuid
+             */
+            batchId: string;
+            /** Createdcategories */
+            createdCategories: number;
+            /** Createdregisters */
+            createdRegisters: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: string[];
+            /** Operations */
+            operations: number;
+            /** Transfers */
+            transfers: number;
+        };
+        /** FinanceJournalPreviewOut */
+        FinanceJournalPreviewOut: {
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: string[];
+            /** Openingbalances */
+            openingBalances: {
+                [key: string]: string;
+            };
+            /** Operations */
+            operations: number;
+            /** Periodfrom */
+            periodFrom: string | null;
+            /** Periodto */
+            periodTo: string | null;
+            /** Purposes */
+            purposes: components["schemas"]["FinanceJournalPurposeOut"][];
+            /** Registers */
+            registers: components["schemas"]["FinanceJournalRegisterOut"][];
+            /** Transfers */
+            transfers: number;
+        };
+        /** FinanceJournalPurposeOut */
+        FinanceJournalPurposeOut: {
+            /** Amount */
+            amount: string;
+            /** Category */
+            category: string;
+            /** Name */
+            name: string;
+            /**
+             * Newcategory
+             * @default false
+             */
+            newCategory: boolean;
+            /** Rows */
+            rows: number;
+            type: components["schemas"]["OperationType"];
+        };
+        /** FinanceJournalRegisterOut */
+        FinanceJournalRegisterOut: {
+            /** Adjustment */
+            adjustment: string;
+            /** Chainerrorrows */
+            chainErrorRows: number[];
+            /** Chainerrors */
+            chainErrors: number;
+            /** Currentopening */
+            currentOpening: string;
+            /** Fileclosing */
+            fileClosing: string | null;
+            /** Fileopening */
+            fileOpening: string | null;
+            /** Hasownoperationsinperiod */
+            hasOwnOperationsInPeriod: boolean;
+            match: components["schemas"]["RegisterMatchOut"] | null;
+            /** Name */
+            name: string;
+            /** Negativeopening */
+            negativeOpening: boolean;
+            /** Rows */
+            rows: number;
         };
         /** ForgotPasswordIn */
         ForgotPasswordIn: {
@@ -5267,6 +5455,8 @@ export interface components {
             category: string | null;
             /** Clientid */
             clientId: string | null;
+            /** Counterparty */
+            counterparty: string | null;
             /**
              * Createdat
              * Format: date-time
@@ -5281,11 +5471,15 @@ export interface components {
             description: string | null;
             /** Documentid */
             documentId: string | null;
+            /** Documentnumber */
+            documentNumber: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Importbatchid */
+            importBatchId: string | null;
             paymentMethod: components["schemas"]["PersonRef"] | null;
             /** Receiptid */
             receiptId: string | null;
@@ -6075,6 +6269,16 @@ export interface components {
             amount: number | string;
             /** Comment */
             comment?: string | null;
+        };
+        /** RegisterMatchOut */
+        RegisterMatchOut: {
+            /** Name */
+            name: string;
+            /**
+             * Registerid
+             * Format: uuid
+             */
+            registerId: string;
         };
         /**
          * ReminderChannel
@@ -9197,6 +9401,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_journal_import_api_admin_v1_finances_imports__batch_id__rollback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FinanceJournalImportOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_journal_api_admin_v1_finances_journal_export_get: {
+        parameters: {
+            query: {
+                dateFrom: string;
+                dateTo: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_journal_api_admin_v1_finances_journal_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_journal_api_admin_v1_finances_journal_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FinanceJournalImportOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_journal_import_api_admin_v1_finances_journal_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_journal_import_api_admin_v1_finances_journal_import_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_FinanceJournalPreviewOut_"];
                 };
             };
             /** @description Validation Error */

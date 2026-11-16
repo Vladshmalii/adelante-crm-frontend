@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api, type Schema, unwrap } from '@/shared/api';
 import { saveBlob } from '@/shared/lib';
+import { importKeys } from '@/widgets/import-history';
 
 import { financesKeys } from './finances.queries';
 
@@ -203,6 +204,97 @@ export function useExportFinances() {
         }),
       );
       saveBlob(blob, `finances_${label}.xlsx`);
+    },
+  });
+}
+
+// --- Журнал Altegio (backend/docs/altegio-finances.md) ---------------------------------
+
+export type JournalPreview = Schema<'FinanceJournalPreviewOut'>;
+/** Поле `options` формы импорта (JSON-строка, в OpenAPI не описана). */
+export interface JournalImportOptions {
+  /** Касса файла → наша касса; null — создать кассу с этим названием. */
+  registers: Record<string, string | null>;
+  alignBalances: boolean;
+}
+
+const fileForm = (file: File, extra: Record<string, string> = {}) => {
+  const form = new FormData();
+  form.append('file', file);
+  for (const [key, value] of Object.entries(extra)) form.append(key, value);
+  return form;
+};
+
+/** Разбор файла журнала без записи: кассы, назначения, дубли, ошибки. */
+export function usePreviewJournalImport() {
+  return useMutation({
+    mutationFn: async (file: File) =>
+      unwrap(
+        await api.POST('/api/admin/v1/finances/journal/import/preview', {
+          // multipart: openapi-fetch отдаёт FormData как есть, браузер сам ставит boundary.
+          body: fileForm(
+            file,
+          ) as unknown as Schema<'Body_preview_journal_import_api_admin_v1_finances_journal_import_preview_post'>,
+        }),
+      ).data,
+  });
+}
+
+export function useImportJournal() {
+  const queryClient = useQueryClient();
+  const invalidateFinances = useInvalidateFinances();
+  return useMutation({
+    mutationFn: async ({ file, options }: { file: File; options: JournalImportOptions }) =>
+      unwrap(
+        await api.POST('/api/admin/v1/finances/journal/import', {
+          body: fileForm(file, {
+            options: JSON.stringify(options),
+          }) as unknown as Schema<'Body_import_journal_api_admin_v1_finances_journal_import_post'>,
+        }),
+      ).data,
+    onSuccess: () =>
+      Promise.all([
+        invalidateFinances(),
+        queryClient.invalidateQueries({ queryKey: importKeys.all }),
+      ]),
+  });
+}
+
+export function useRollbackJournalImport() {
+  const onSuccess = useInvalidateFinances();
+  return useMutation({
+    mutationFn: async (batchId: string) =>
+      unwrap(
+        await api.POST('/api/admin/v1/finances/imports/{batch_id}/rollback', {
+          params: idPath('batch_id', batchId),
+        }),
+      ).data,
+    onSuccess,
+  });
+}
+
+export function useExportJournal() {
+  return useMutation({
+    mutationFn: async ({
+      dateFrom,
+      dateTo,
+      from,
+      to,
+    }: {
+      dateFrom: string;
+      dateTo: string;
+      /** Дни периода `YYYY-MM-DD` для имени файла, как в Altegio: `DD_MM_YYYY`. */
+      from: string;
+      to: string;
+    }) => {
+      const blob = unwrap(
+        await api.GET('/api/admin/v1/finances/journal/export', {
+          params: { query: { dateFrom, dateTo } },
+          parseAs: 'blob',
+        }),
+      );
+      const day = (d: string) => d.split('-').reverse().join('_');
+      saveBlob(blob, `Фінансові_операції_${day(from)}_${day(to)}.xlsx`);
     },
   });
 }

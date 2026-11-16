@@ -363,6 +363,10 @@ class OperationOut(ApiModel):
     record_id: uuid.UUID | None
     receipt_id: uuid.UUID | None
     document_id: uuid.UUID | None
+    # Импорт журнала Altegio: контрагент и № документа из файла, пакет импорта
+    counterparty: str | None
+    document_number: str | None
+    import_batch_id: uuid.UUID | None
     author: PersonRef
     created_at: datetime
 
@@ -419,6 +423,9 @@ def _operation_out(op: FinanceOperation, methods: dict, registers: dict) -> Oper
         record_id=op.record_id,
         receipt_id=op.receipt_id,
         document_id=op.document_id,
+        counterparty=op.counterparty,
+        document_number=op.document_number,
+        import_batch_id=op.import_batch_id,
         author=PersonRef(id=str(op.author_id) if op.author_id else None, name=op.author_name),
         created_at=op.created_at,
     )
@@ -1253,10 +1260,11 @@ class CashRegisterOut(ApiModel):
 
 
 def _register_movements():
-    """Движения по кассам (register_id, delta) из проведённых операций.
+    """Движения по кассам (register_id, delta, date) из проведённых операций.
 
     Приход +, расход −; перевод — минус у отправителя и плюс у получателя.
-    Перевод без получателя (старые данные) баланс не меняет.
+    Перевод без получателя (старые данные) баланс не меняет. date — для баланса
+    на момент (импорт и экспорт журнала Altegio, altegio-finances.md).
     """
     completed = FinanceOperation.status == OperationStatus.COMPLETED
     own = select(
@@ -1271,10 +1279,12 @@ def _register_movements():
             ),
             else_=literal(Decimal(0)),
         ).label("delta"),
+        FinanceOperation.date.label("date"),
     ).where(completed, FinanceOperation.cash_register_id.is_not(None))
     incoming = select(
         FinanceOperation.target_cash_register_id.label("register_id"),
         FinanceOperation.amount.label("delta"),
+        FinanceOperation.date.label("date"),
     ).where(
         completed,
         FinanceOperation.type == OperationType.TRANSFER,
