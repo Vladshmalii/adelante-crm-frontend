@@ -330,18 +330,18 @@ class Catalog:
     def match(
         self, parsed: ParsedService, claimed: set[uuid.UUID]
     ) -> tuple[Service | None, Literal["ref", "uuid", "name"] | None]:
-        """external_refs → ID как UUID нашей услуги → название среди неархивных."""
+        """external_refs → ID как UUID нашей услуги → название среди неархивных.
+
+        Найденная по ссылке или UUID архивная услуга возвращается как есть: импорт её
+        пропускает (архивировали намеренно), по названию замену не ищем.
+        """
         ref = self.service_refs.get(parsed.external_id)
         service = self.services.get(ref) if ref else None
         if service is not None and service.id not in claimed:
             return service, "ref"
         own_id = _as_uuid(parsed.external_id)
         service = self.services.get(own_id) if own_id else None
-        if (
-            service is not None
-            and service.status != ServiceStatus.ARCHIVED
-            and service.id not in claimed
-        ):
+        if service is not None and service.id not in claimed:
             return service, "uuid"
         service = self.services_by_name.get(parsed.name.lower())
         if service is not None and service.id not in claimed:
@@ -404,6 +404,8 @@ class ServicesImportMatchOut(ApiModel):
     service_id: uuid.UUID
     name: str
     by: Literal["ref", "uuid", "name"]
+    # Услуга в архиве — импорт её пропускает: не обновляет и не создаёт новую
+    archived: bool = False
 
 
 class ServicesImportOverrideOut(ApiModel):
@@ -535,7 +537,12 @@ async def preview_altegio_import(
                     for g in parsed.overrides
                 ],
                 match=(
-                    ServicesImportMatchOut(service_id=service.id, name=service.name, by=by)
+                    ServicesImportMatchOut(
+                        service_id=service.id,
+                        name=service.name,
+                        by=by,
+                        archived=service.status == ServiceStatus.ARCHIVED,
+                    )
                     if service is not None and by is not None
                     else None
                 ),
@@ -574,7 +581,10 @@ class ServicesImportResultOut(ApiModel):
     created_services: int
     updated_services: int
     created_categories: int
+    # Снятые категории и архивные услуги
     skipped_services: int
+    # Из них архивные: найдены по ссылке или UUID, но в архиве
+    archived_services: int
     linked_masters: int
     errors: list[str]
 
@@ -631,12 +641,20 @@ async def commit_altegio_import(
     )
 
     skip = {name.strip().lower() for name in opts.skip_categories}
-    created = updated = created_categories = skipped = linked = 0
+    created = updated = created_categories = skipped = archived = linked = 0
     claimed: set[uuid.UUID] = set()
     for parsed in services:
         if parsed.category.lower() in skip:
             skipped += 1
             continue
+        service, _by = catalog.match(parsed, claimed)
+        if service is not None:
+            claimed.add(service.id)
+            if service.status == ServiceStatus.ARCHIVED:
+                # Архивировали намеренно: не трогаем, мастеров не привязываем, ссылку не удаляем
+                skipped += 1
+                archived += 1
+                continue
         category, category_created = await _resolve_category(
             tenant_session, catalog, parsed.category
         )
@@ -651,7 +669,6 @@ async def commit_altegio_import(
             "price": base.price_to if opts.price_source == PriceSource.TO else base.price_from,
             "duration_minutes": base.minutes or opts.zero_duration_minutes,
         }
-        service, _by = catalog.match(parsed, claimed)
         if service is None:
             service = Service(**fields, status=ServiceStatus.ACTIVE)
             tenant_session.add(service)
@@ -701,6 +718,7 @@ async def commit_altegio_import(
             "updated": updated,
             "categories": created_categories,
             "skipped": skipped,
+            "archived": archived,
             "masters": linked,
         },
         errors=errors,
@@ -722,6 +740,7 @@ async def commit_altegio_import(
             updated_services=updated,
             created_categories=created_categories,
             skipped_services=skipped,
+            archived_services=archived,
             linked_masters=linked,
             errors=errors,
         )

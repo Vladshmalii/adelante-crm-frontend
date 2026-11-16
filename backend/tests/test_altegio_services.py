@@ -286,6 +286,7 @@ def test_match_by_name_uuid_and_category_ref(new_salon: Salon) -> None:
         "serviceId": own["id"],
         "name": f"Корекція {tag}",
         "by": "name",
+        "archived": False,
     }
     assert data["categories"][0]["existingCategoryId"] == category_id
     result = _commit(s, content)
@@ -317,10 +318,43 @@ def test_match_by_name_uuid_and_category_ref(new_salon: Salon) -> None:
     _commit(s, content)
     assert _services(s)[f"Третя назва {tag}"]["id"] == own["id"]
 
-    # Архивная по UUID и названию не сопоставляется
+    # Архивная по UUID находится, но пропускается; по названию архивные не ищутся
     s.api.delete(f"/services/{own['id']}", token=s.su, salon=s.id)
     content = _xlsx([_row(own["id"], f"Третя назва {tag}")])
+    match = _preview(s, content)["services"][0]["match"]
+    assert (match["by"], match["archived"]) == ("uuid", True)
+    content = _xlsx([_row(f"B{tag}", f"Третя назва {tag}")])
     assert _preview(s, content)["services"][0]["match"] is None
+
+
+def test_archived_service_is_skipped(new_salon: Salon) -> None:
+    s = new_salon
+    tag = uuid.uuid4().hex[:6]
+    master, _ = s.create_staff()
+    name = f"Архівна {tag}"
+    rows = [_row(f"R{tag}", name, price_from=300), _row(f"R{tag}", name, 7001)]
+    first = _commit(s, _xlsx(rows))
+    assert first["createdServices"] == 1
+    service_id = _services(s)[name]["id"]
+    s.api.delete(f"/services/{service_id}", token=s.su, salon=s.id)
+
+    # Повторный импорт с новой ценой и мастером: услуга не меняется, новой нет
+    rows = [_row(f"R{tag}", name, price_from=999), _row(f"R{tag}", name, 7001)]
+    content = _xlsx(rows)
+    match = _preview(s, content)["services"][0]["match"]
+    assert match == {"serviceId": service_id, "name": name, "by": "ref", "archived": True}
+    result = _commit(s, content, masters={"7001": master["id"]})
+    assert (result["createdServices"], result["updatedServices"]) == (0, 0)
+    assert (result["skippedServices"], result["archivedServices"]) == (1, 1)
+    assert result["linkedMasters"] == 0
+    assert name not in _services(s)
+    archived = {a["id"]: a for a in s.api.get("/services?status=archived", token=s.su, salon=s.id)}[
+        service_id
+    ]
+    assert archived["price"] == "300.00"
+    assert archived["masters"] == []
+    # Ссылка сохранилась — третий импорт снова находит ту же архивную услугу
+    assert _preview(s, content)["services"][0]["match"]["serviceId"] == service_id
 
 
 def test_zero_duration_skip_and_master_checks(new_salon: Salon) -> None:
