@@ -254,6 +254,7 @@ function RegistersStep({
     return !id || id === NEW ? '0' : (preview.openingBalances[id] ?? '0');
   };
   const chainBroken = preview.registers.filter((r) => r.chainErrors > 0);
+  const negative = preview.registers.filter((r) => r.negativeOpening);
   // Предупреждение считано для кассы из автосопоставления; для другой кассы его нет
   const withOwn = preview.registers.filter(
     (r) => r.hasOwnOperationsInPeriod && mapping[r.name] === r.match?.registerId,
@@ -314,6 +315,14 @@ function RegistersStep({
             </li>
           ))}
         </ul>
+      )}
+      {negative.length > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          title="Відʼємний залишок на початок періоду"
+          description={`${negative.map((r) => `${r.name}: ${formatMoney(r.fileOpening)}`).join(', ')}. Залишок буде вирівняно як є — баланс каси збігатиметься з Altegio.`}
+        />
       )}
       {chainBroken.length > 0 && (
         <Alert

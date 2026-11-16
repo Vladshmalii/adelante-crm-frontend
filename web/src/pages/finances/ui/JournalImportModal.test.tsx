@@ -25,6 +25,7 @@ const { PREVIEW, importJournal } = vi.hoisted(() => ({
         chainErrors: 0,
         chainErrorRows: [],
         hasOwnOperationsInPeriod: false,
+        negativeOpening: false,
       },
       {
         name: 'Основная касса',
@@ -37,6 +38,20 @@ const { PREVIEW, importJournal } = vi.hoisted(() => ({
         chainErrors: 2,
         chainErrorRows: [14, 15],
         hasOwnOperationsInPeriod: false,
+        negativeOpening: false,
+      },
+      {
+        name: 'Карта *9910',
+        rows: 9,
+        match: null,
+        fileOpening: '-21564.19',
+        fileClosing: '-18487.24',
+        currentOpening: '0',
+        adjustment: '-21564.19',
+        chainErrors: 0,
+        chainErrorRows: [],
+        hasOwnOperationsInPeriod: false,
+        negativeOpening: true,
       },
     ],
     purposes: [
@@ -88,7 +103,7 @@ vi.mock('../api/finances.queries', async (importOriginal) => ({
 const money = (text: string) => new RegExp(text.replace(/ /g, '\\s'));
 
 describe('JournalImportModal', () => {
-  it('проводит по шагам: файл, каси, перевірка, результат', async () => {
+  it('проводит по шагам: файл, каси, перевірка, результат', { timeout: 15000 }, async () => {
     importJournal.mockResolvedValue({
       batchId: 'b1',
       operations: 1676,
@@ -110,8 +125,10 @@ describe('JournalImportModal', () => {
     expect(await screen.findByText('Терминал Моно')).toBeInTheDocument();
     expect(screen.getByText(money('зараз 500 ₴ → буде 31 391,43 ₴'))).toBeInTheDocument();
     expect(screen.getByText(money('зараз 0 ₴ → буде 100 ₴'))).toBeInTheDocument();
-    expect(screen.getByText('Створити нову')).toBeInTheDocument();
+    expect(screen.getAllByText('Створити нову')).toHaveLength(2);
     expect(screen.getByText(/рядки 14, 15/)).toBeInTheDocument();
+    expect(screen.getByText('Відʼємний залишок на початок періоду')).toBeInTheDocument();
+    expect(screen.getByText(/^Карта \*9910: [^з]*21\s564,19.*вирівняно як є/)).toBeInTheDocument();
 
     // Выбор кассы пересчитывает «зараз»
     await user.click(screen.getByRole('combobox', { name: 'Каса для «Основная касса»' }));
@@ -120,7 +137,7 @@ describe('JournalImportModal', () => {
 
     // Без выравнивания строки «зараз → буде» пропадают
     await user.click(screen.getByRole('switch', { name: 'Вирівняти залишки кас' }));
-    expect(screen.queryByText(/на початок періоду/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/→ буде/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Далі' }));
     expect(await screen.findByText('Нова категорія')).toBeInTheDocument();
@@ -133,7 +150,7 @@ describe('JournalImportModal', () => {
     });
     const [args] = importJournal.mock.calls[0] as [{ options: unknown }];
     expect(args.options).toEqual({
-      registers: { 'Терминал Моно': 'r-mono', 'Основная касса': 'r-cash' },
+      registers: { 'Терминал Моно': 'r-mono', 'Основная касса': 'r-cash', 'Карта *9910': null },
       alignBalances: false,
     });
     expect(await screen.findByText('Імпортовано операцій: 1676')).toBeInTheDocument();

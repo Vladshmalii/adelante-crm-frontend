@@ -4667,6 +4667,8 @@ export interface components {
             match: components["schemas"]["RegisterMatchOut"] | null;
             /** Name */
             name: string;
+            /** Negativeopening */
+            negativeOpening: boolean;
             /** Rows */
             rows: number;
         };

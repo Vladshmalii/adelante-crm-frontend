@@ -86,6 +86,8 @@ class FinanceJournalRegisterOut(ApiModel):
     # Строки Excel, на которых цепочка остатков рвётся
     chain_error_rows: list[int]
     has_own_operations_in_period: bool
+    # Остаток на начало по файлу меньше нуля — выравнивается как есть, окно предупреждает
+    negative_opening: bool
 
 
 class FinanceJournalPurposeOut(ApiModel):
@@ -341,6 +343,7 @@ def _preview_out(plan: Plan) -> FinanceJournalPreviewOut:
                 adjustment=plan.adjustment(name),
                 chain_errors=len(chain.chain_errors),
                 chain_error_rows=chain.chain_errors,
+                negative_opening=chain.opening is not None and chain.opening < 0,
                 has_own_operations_in_period=register is not None
                 and register.id in plan.own_in_period,
             )

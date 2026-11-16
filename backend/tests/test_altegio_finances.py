@@ -190,6 +190,7 @@ def test_preview_writes_nothing(s: Salon) -> None:
     assert Decimal(regs[A]["fileClosing"]) == Decimal("1314.80")
     assert Decimal(regs[A]["adjustment"]) == 1000
     assert regs[A]["chainErrors"] == 0
+    assert regs[A]["negativeOpening"] is False
     assert regs[B]["match"] is None
     assert Decimal(regs[B]["fileOpening"]) == 0 and Decimal(regs[B]["adjustment"]) == 0
     purposes = {p["name"]: p for p in data["purposes"]}
@@ -576,3 +577,14 @@ def test_own_operation_in_period_warning(s: Salon) -> None:
     register = _preview(s, _xlsx(rows))["registers"][0]
     assert register["hasOwnOperationsInPeriod"] is True
     assert register["match"]["registerId"] == reg["id"]
+
+
+def test_negative_opening_is_aligned_as_is(s: Salon) -> None:
+    reg = "Карта K"
+    rows = _rows([Op("2026-10-20 09:00:00", reg, 100, "Доходи")], {reg: -21564.19})
+    register = _preview(s, _xlsx(rows))["registers"][0]
+    assert register["negativeOpening"] is True
+    assert Decimal(register["adjustment"]) == Decimal("-21564.19")
+    result = _import(s, _xlsx(rows))
+    assert result["adjustments"] == 1
+    assert Decimal(_registers(s)[reg]["balance"]) == Decimal("-21464.19")
