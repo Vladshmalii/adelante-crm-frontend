@@ -1,7 +1,0 @@
-node_modules
-.next
-out
-public
-package-lock.json
-*.otf
-*.ttf
