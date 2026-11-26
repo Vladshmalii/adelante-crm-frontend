@@ -877,11 +877,43 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Operation
+         * @description Мягкое удаление: операция уходит из списков, балансов касс, дашборда и выгрузок.
+         *
+         *     Связанный чек (оплата визита, продажа) не меняется — его сумма и статус
+         *     остаются прежними; отменить чек целиком — POST /receipts/{id}/cancel.
+         */
+        delete: operations["delete_operation_api_admin_v1_finances_operations__operation_id__delete"];
         options?: never;
         head?: never;
         /** Patch Operation */
         patch: operations["patch_operation_api_admin_v1_finances_operations__operation_id__patch"];
+        trace?: never;
+    };
+    "/api/admin/v1/finances/operations/{operation_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operation History
+         * @description История операции из audit_log, новые шаги сверху; есть и у удалённой операции.
+         *
+         *     Состояние после каждого шага восстанавливается от текущего назад по диффам:
+         *     сумма и кассы меняются только через PATCH, а он пишет их в журнал.
+         *     У операций из чека и импорта Altegio своей записи о создании нет —
+         *     создание подставляется из самой операции.
+         */
+        get: operations["operation_history_api_admin_v1_finances_operations__operation_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/admin/v1/finances/payment-methods": {
@@ -4462,6 +4494,12 @@ export interface components {
             data: components["schemas"]["MovementOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[list[OperationHistoryItem]] */
+        Envelope_list_OperationHistoryItem__: {
+            /** Data */
+            data: components["schemas"]["OperationHistoryItem"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[list[OperationOut]] */
         Envelope_list_OperationOut__: {
             /** Data */
@@ -5445,6 +5483,32 @@ export interface components {
             targetCashRegisterId?: string | null;
             type: components["schemas"]["OperationType"];
         };
+        /**
+         * OperationHistoryItem
+         * @description Шаг истории операции: кто и когда, и какой операция стала после шага.
+         */
+        OperationHistoryItem: {
+            action: components["schemas"]["AuditAction"];
+            /** Amount */
+            amount: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            author: components["schemas"]["PersonRef"];
+            /** Cashregister */
+            cashRegister: string | null;
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Targetcashregister */
+            targetCashRegister: string | null;
+            type: components["schemas"]["OperationType"];
+        };
         /** OperationOut */
         OperationOut: {
             /** Amount */
@@ -5493,13 +5557,19 @@ export interface components {
         OperationPatchIn: {
             /** Amount */
             amount?: number | string | null;
+            /** Cashregisterid */
+            cashRegisterId?: string | null;
             /** Category */
             category?: string | null;
             /** Date */
             date?: string | null;
             /** Description */
             description?: string | null;
+            /** Paymentmethodid */
+            paymentMethodId?: string | null;
             status?: components["schemas"]["OperationStatus"] | null;
+            /** Targetcashregisterid */
+            targetCashRegisterId?: string | null;
         };
         /**
          * OperationStatus
@@ -9645,6 +9715,35 @@ export interface operations {
             };
         };
     };
+    delete_operation_api_admin_v1_finances_operations__operation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_operation_api_admin_v1_finances_operations__operation_id__patch: {
         parameters: {
             query?: never;
@@ -9667,6 +9766,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_OperationOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    operation_history_api_admin_v1_finances_operations__operation_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_OperationHistoryItem__"];
                 };
             };
             /** @description Validation Error */

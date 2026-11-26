@@ -1,10 +1,10 @@
-import { EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { type ProColumns, ProTable } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Select, Space, Tag, Typography } from 'antd';
+import { App, Button, Popconfirm, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 
-import type { Schema } from '@/shared/api';
+import { errorMessage, type Schema } from '@/shared/api';
 import { formatDateTime, formatMoney } from '@/shared/lib';
 import { QueryErrorAlert } from '@/shared/ui';
 
@@ -13,6 +13,7 @@ import {
   operationsQueryOptions,
   paymentMethodsQueryOptions,
 } from '../api/finances.queries';
+import { useDeleteOperation } from '../api/finances.mutations';
 import {
   incomeCategoryLabels,
   operationStatusLabels,
@@ -36,6 +37,8 @@ export function OperationsTab({ search, setSearch }: TabProps) {
   const { data: methods } = useQuery(paymentMethodsQueryOptions());
   const { data: registers } = useQuery(cashRegistersQueryOptions());
   const [form, setForm] = useState<{ operation?: Operation } | null>(null);
+  const { message } = App.useApp();
+  const remove = useDeleteOperation();
 
   const columns: ProColumns<Operation>[] = [
     { title: 'Дата', key: 'date', render: (_, o) => formatDateTime(o.date) },
@@ -104,16 +107,37 @@ export function OperationsTab({ search, setSearch }: TabProps) {
     {
       title: '',
       key: 'actions',
-      width: 48,
+      width: 88,
       render: (_, o) => (
-        <Button
-          type="text"
-          aria-label="Редагувати"
-          icon={<EditOutlined />}
-          onClick={() => {
-            setForm({ operation: o });
-          }}
-        />
+        <Space size={0}>
+          <Button
+            type="text"
+            aria-label="Редагувати"
+            icon={<EditOutlined />}
+            onClick={() => {
+              setForm({ operation: o });
+            }}
+          />
+          <Popconfirm
+            title="Видалити операцію?"
+            description={
+              o.receiptId
+                ? 'Операцію створено чеком: чек не зміниться, його сума і статус залишаться як були.'
+                : 'Операція зникне зі списку, балансів кас і статистики.'
+            }
+            okText="Видалити"
+            okButtonProps={{ danger: true }}
+            cancelText="Скасувати"
+            onConfirm={() =>
+              remove.mutateAsync(o.id).then(
+                () => void message.success('Операцію видалено'),
+                (e: unknown) => void message.error(errorMessage(e)),
+              )
+            }
+          >
+            <Button type="text" danger aria-label="Видалити" icon={<DeleteOutlined />} />
+          </Popconfirm>
+        </Space>
       ),
     },
   ];

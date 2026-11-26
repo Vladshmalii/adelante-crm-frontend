@@ -9,7 +9,7 @@ import {
   ProFormTextArea,
 } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
-import { App } from 'antd';
+import { Alert, App, Col, Row } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useMemo } from 'react';
 
@@ -20,6 +20,7 @@ import { useCreateOperation, useUpdateOperation } from '../api/finances.mutation
 import { cashRegistersQueryOptions, paymentMethodsQueryOptions } from '../api/finances.queries';
 import { operationStatusLabels, operationTypeLabels, tagOptions } from '../model/labels';
 import { ExpenseCategorySelect } from './ExpenseCategorySelect';
+import { OperationHistory } from './OperationHistory';
 
 type Operation = Schema<'OperationOut'>;
 
@@ -38,11 +39,14 @@ interface FormValues {
 interface OperationFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Редактирование: бекенд меняет только суму, категорію, опис, дату и статус. */
+  /** Редактирование: тип операции не меняется, остальное — да; справа история операции. */
   operation?: Operation;
 }
 
 const blankToNull = (v?: string) => (v?.trim() ? v : null);
+
+/** Поле формы в половину строки (форма без grid: справа колонка истории). */
+const Half = ({ children }: { children: React.ReactNode }) => <Col span={12}>{children}</Col>;
 
 export function OperationFormModal({ open, onOpenChange, operation }: OperationFormModalProps) {
   const { message } = App.useApp();
@@ -72,15 +76,27 @@ export function OperationFormModal({ open, onOpenChange, operation }: OperationF
     [open, operation],
   );
 
+  // Выключенные кассы и методы не предлагаем, но текущие у операции оставляем в списке.
+  const current = new Set(
+    [
+      operation?.cashRegister?.id,
+      operation?.targetCashRegister?.id,
+      operation?.paymentMethod?.id,
+    ].filter(Boolean),
+  );
+  const registerOptions = (registers ?? [])
+    .filter((r) => r.isActive || current.has(r.id))
+    .map((r) => ({ value: r.id, label: r.name }));
+  const methodOptions = (methods ?? [])
+    .filter((m) => m.isActive || current.has(m.id))
+    .map((m) => ({ value: m.id, label: m.name }));
+
   return (
     <ModalForm<FormValues>
       title={isEdit ? 'Редагувати операцію' : 'Нова операція'}
       open={open}
       onOpenChange={onOpenChange}
-      width={640}
-      grid
-      rowProps={{ gutter: 16 }}
-      colProps={{ span: 12 }}
+      width={isEdit ? 1180 : 640}
       // Даты нужны как Dayjs: в API уходят через пояс салона (fromPickerDateTime).
       dateFormatter={false}
       modalProps={{ destroyOnHidden: true }}
@@ -95,15 +111,27 @@ export function OperationFormModal({ open, onOpenChange, operation }: OperationF
             category: isTransfer ? null : blankToNull(v.category),
             description: blankToNull(v.description),
           };
+          const refs = isTransfer
+            ? {
+                cashRegisterId: v.cashRegisterId ?? null,
+                targetCashRegisterId: v.targetCashRegisterId ?? null,
+              }
+            : {
+                cashRegisterId: v.cashRegisterId ?? null,
+                paymentMethodId: v.paymentMethodId ?? null,
+              };
           if (operation) {
-            await update.mutateAsync({ id: operation.id, body: { ...common, status: v.status } });
+            await update.mutateAsync({
+              id: operation.id,
+              body: { ...common, ...refs, status: v.status },
+            });
           } else {
             await create.mutateAsync({
               ...common,
+              paymentMethodId: null,
+              targetCashRegisterId: null,
+              ...refs,
               type: v.type,
-              paymentMethodId: isTransfer ? null : (v.paymentMethodId ?? null),
-              cashRegisterId: v.cashRegisterId ?? null,
-              targetCashRegisterId: isTransfer ? (v.targetCashRegisterId ?? null) : null,
             });
           }
           message.success(isEdit ? 'Операцію оновлено' : 'Операцію створено');
@@ -114,87 +142,111 @@ export function OperationFormModal({ open, onOpenChange, operation }: OperationF
         }
       }}
     >
-      <ProFormSelect
-        name="type"
-        label="Тип"
-        allowClear={false}
-        disabled={isEdit}
-        options={tagOptions(operationTypeLabels)}
-      />
-      <ProFormDigit
-        name="amount"
-        label="Сума"
-        min={0.01}
-        fieldProps={{ suffix: '₴', precision: 2 }}
-        rules={[{ required: true, message: 'Вкажіть суму' }]}
-      />
-      <ProFormDateTimePicker
-        name="date"
-        label="Дата і час"
-        fieldProps={{ format: 'DD.MM.YYYY HH:mm', style: { width: '100%' } }}
-        rules={[{ required: true, message: 'Вкажіть дату' }]}
-      />
-      <ProFormDependency name={['type']}>
-        {({ type }: { type?: FormValues['type'] }) => {
-          const registerOptions = (registers ?? [])
-            .filter((r) => isEdit || r.isActive)
-            .map((r) => ({ value: r.id, label: r.name }));
-          if (type === 'transfer') {
-            return (
-              <>
-                <ProFormSelect
-                  name="cashRegisterId"
-                  label="З каси"
-                  disabled={isEdit}
-                  options={registerOptions}
-                  rules={[{ required: true, message: 'Оберіть касу-відправника' }]}
-                />
-                <ProFormSelect
-                  name="targetCashRegisterId"
-                  label="До каси"
-                  disabled={isEdit}
-                  options={registerOptions}
-                  rules={[{ required: true, message: 'Оберіть касу-отримувача' }]}
-                />
-              </>
-            );
-          }
-          return (
-            <>
-              {type === 'expense' ? (
-                <ProForm.Item name="category" label="Категорія">
-                  <ExpenseCategorySelect />
-                </ProForm.Item>
-              ) : (
-                <ProFormText name="category" label="Категорія" />
-              )}
+      <Row gutter={24}>
+        <Col xs={24} lg={isEdit ? 11 : 24}>
+          {operation?.receiptId && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              title="Операцію створено чеком"
+              description="Зміни не торкнуться чека: його сума і статус залишаться як були."
+            />
+          )}
+          <Row gutter={16}>
+            <Half>
               <ProFormSelect
-                name="cashRegisterId"
-                label="Каса"
+                name="type"
+                label="Тип"
+                allowClear={false}
                 disabled={isEdit}
-                options={registerOptions}
+                options={tagOptions(operationTypeLabels)}
               />
-              <ProFormSelect
-                name="paymentMethodId"
-                label="Метод оплати"
-                disabled={isEdit}
-                options={(methods ?? [])
-                  .filter((m) => m.isActive)
-                  .map((m) => ({ value: m.id, label: m.name }))}
+            </Half>
+            <Half>
+              <ProFormDigit
+                name="amount"
+                label="Сума"
+                min={0.01}
+                fieldProps={{ suffix: '₴', precision: 2 }}
+                rules={[{ required: true, message: 'Вкажіть суму' }]}
               />
-            </>
-          );
-        }}
-      </ProFormDependency>
-      {isEdit && (
-        <ProFormSelect
-          name="status"
-          label="Статус"
-          allowClear={false}
-          options={tagOptions(operationStatusLabels)}
-        />
-      )}
-      <ProFormTextArea name="description" label="Опис" colProps={{ span: 24 }} />
+            </Half>
+            <Half>
+              <ProFormDateTimePicker
+                name="date"
+                label="Дата і час"
+                fieldProps={{ format: 'DD.MM.YYYY HH:mm', style: { width: '100%' } }}
+                rules={[{ required: true, message: 'Вкажіть дату' }]}
+              />
+            </Half>
+            <ProFormDependency name={['type']}>
+              {({ type }: { type?: FormValues['type'] }) =>
+                type === 'transfer' ? (
+                  <>
+                    <Half>
+                      <ProFormSelect
+                        name="cashRegisterId"
+                        label="З каси"
+                        options={registerOptions}
+                        rules={[{ required: true, message: 'Оберіть касу-відправника' }]}
+                      />
+                    </Half>
+                    <Half>
+                      <ProFormSelect
+                        name="targetCashRegisterId"
+                        label="До каси"
+                        options={registerOptions}
+                        rules={[{ required: true, message: 'Оберіть касу-отримувача' }]}
+                      />
+                    </Half>
+                  </>
+                ) : (
+                  <>
+                    <Half>
+                      {type === 'expense' ? (
+                        <ProForm.Item name="category" label="Категорія">
+                          <ExpenseCategorySelect />
+                        </ProForm.Item>
+                      ) : (
+                        <ProFormText name="category" label="Категорія" />
+                      )}
+                    </Half>
+                    <Half>
+                      <ProFormSelect name="cashRegisterId" label="Каса" options={registerOptions} />
+                    </Half>
+                    <Half>
+                      <ProFormSelect
+                        name="paymentMethodId"
+                        label="Метод оплати"
+                        options={methodOptions}
+                      />
+                    </Half>
+                  </>
+                )
+              }
+            </ProFormDependency>
+            {isEdit && (
+              <Half>
+                <ProFormSelect
+                  name="status"
+                  label="Статус"
+                  allowClear={false}
+                  options={tagOptions(operationStatusLabels)}
+                />
+              </Half>
+            )}
+            <Col span={24}>
+              <ProFormTextArea name="description" label="Опис" />
+            </Col>
+          </Row>
+        </Col>
+        {operation && (
+          <Col xs={24} lg={13}>
+            <OperationHistory operationId={operation.id} />
+          </Col>
+        )}
+      </Row>
     </ModalForm>
   );
 }

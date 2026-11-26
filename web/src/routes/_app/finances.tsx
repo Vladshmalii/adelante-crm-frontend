@@ -26,7 +26,7 @@ export const Route = createFileRoute('/_app/finances')({
     }
     requireSection(context.viewer, 'finances');
   },
-  // Предзагрузка данных активной вкладки; «Методи оплат» грузятся в самой вкладке.
+  // Предзагрузка данных активной вкладки; справочники грузятся в самой вкладке.
   loader: async ({ context: { queryClient }, deps }) => {
     const opts = { staleTime: 'static' } as const;
     switch (deps.tab) {
@@ -45,6 +45,7 @@ export const Route = createFileRoute('/_app/finances')({
         await queryClient.query({ ...receiptsQueryOptions(receiptsParams(deps)), ...opts });
         break;
       case 'methods':
+      case 'categories':
         break;
     }
   },

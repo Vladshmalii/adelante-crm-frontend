@@ -1,14 +1,16 @@
 import { queryOptions } from '@tanstack/react-query';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from '@/test/render';
 
+import type * as Mutations from '../api/finances.mutations';
 import type * as Queries from '../api/finances.queries';
 import { financesSearchSchema } from '../model/search';
 import { OperationsTab } from './OperationsTab';
 
-const { OPERATIONS } = vi.hoisted(() => {
+const { OPERATIONS, HISTORY, deleteOperation } = vi.hoisted(() => {
   const base = {
     status: 'completed' as const,
     paymentMethod: null,
@@ -45,8 +47,42 @@ const { OPERATIONS } = vi.hoisted(() => {
         counterparty: null,
         documentNumber: null,
         importBatchId: null,
+        receiptId: 'rc1',
       },
     ],
+    HISTORY: [
+      {
+        id: 'h2',
+        at: '2026-11-05T09:30:00Z',
+        action: 'updated' as const,
+        author: { id: null, name: 'Оксана' },
+        type: 'income' as const,
+        amount: '400.00',
+        cashRegister: 'Сейф',
+        targetCashRegister: null,
+        changes: { cashRegister: ['Каса', 'Сейф'] },
+      },
+      {
+        id: 'h1',
+        at: '2026-11-04T12:00:00Z',
+        action: 'created' as const,
+        author: { id: null, name: 'Адмін' },
+        type: 'income' as const,
+        amount: '400.00',
+        cashRegister: 'Каса',
+        targetCashRegister: null,
+        changes: null,
+      },
+    ],
+    deleteOperation: vi.fn(() => Promise.resolve()),
+  };
+});
+
+vi.mock('../api/finances.mutations', async (importOriginal) => {
+  const original = await importOriginal<typeof Mutations>();
+  return {
+    ...original,
+    useDeleteOperation: () => ({ mutateAsync: deleteOperation }),
   };
 });
 
@@ -68,6 +104,11 @@ vi.mock('../api/finances.queries', async (importOriginal) => {
     paymentMethodsQueryOptions: empty('methods'),
     cashRegistersQueryOptions: empty('registers'),
     expenseCategoriesQueryOptions: empty('expense-categories'),
+    operationHistoryQueryOptions: () =>
+      queryOptions({
+        queryKey: ['finances', 'operation-history'],
+        queryFn: () => Promise.resolve(HISTORY),
+      }),
   };
 });
 
@@ -80,5 +121,47 @@ describe('OperationsTab', () => {
     expect(screen.getAllByText('Altegio')).toHaveLength(1);
     expect(screen.getByText('Клієнт 1 · № 778073745')).toBeInTheDocument();
     expect(screen.getByText('Стрижка')).toBeInTheDocument();
+  });
+
+  it('удаляет операцию после подтверждения', async () => {
+    const user = userEvent.setup();
+    await renderWithProviders(
+      <OperationsTab search={financesSearchSchema.parse({})} setSearch={() => undefined} />,
+    );
+    const row = (await screen.findByText('Стрижка')).closest('tr');
+    if (!row) throw new Error('нет строки операции');
+    await user.click(within(row).getByRole('button', { name: 'Видалити' }));
+    expect(
+      await screen.findByText('Операція зникне зі списку, балансів кас і статистики.'),
+    ).toBeInTheDocument();
+    const popconfirm = document.querySelector<HTMLElement>('.ant-popconfirm');
+    if (!popconfirm) throw new Error('нет подтверждения');
+    await user.click(within(popconfirm).getByRole('button', { name: 'Видалити' }));
+    expect(deleteOperation).toHaveBeenCalledWith('o1');
+  });
+
+  it('предупреждает, что операция из чека не меняет чек', async () => {
+    const user = userEvent.setup();
+    await renderWithProviders(
+      <OperationsTab search={financesSearchSchema.parse({})} setSearch={() => undefined} />,
+    );
+    const row = (await screen.findByText('Кава')).closest('tr');
+    if (!row) throw new Error('нет строки операции');
+    await user.click(within(row).getByRole('button', { name: 'Видалити' }));
+    expect(await screen.findByText(/Операцію створено чеком/)).toBeInTheDocument();
+  });
+
+  it('показывает историю операции справа в форме редактирования', async () => {
+    const user = userEvent.setup();
+    await renderWithProviders(
+      <OperationsTab search={financesSearchSchema.parse({})} setSearch={() => undefined} />,
+    );
+    const row = (await screen.findByText('Стрижка')).closest('tr');
+    if (!row) throw new Error('нет строки операции');
+    await user.click(within(row).getByRole('button', { name: 'Редагувати' }));
+    expect(await screen.findByText('Історія змін')).toBeInTheDocument();
+    expect(await screen.findByText('Змінено')).toBeInTheDocument();
+    expect(screen.getByText('Оксана')).toBeInTheDocument();
+    expect(screen.getByText('Сейф')).toBeInTheDocument();
   });
 });

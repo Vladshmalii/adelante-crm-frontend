@@ -15,6 +15,7 @@ import {
 import { type FinancesSearch, type FinanceTab, period, periodToApi } from '../model/search';
 import { DashboardTab } from './DashboardTab';
 import { DocumentsTab } from './DocumentsTab';
+import { ExpenseCategoriesTab } from './ExpenseCategoriesTab';
 import { type FinancesAction, FinancesActionsMenu } from './FinancesActionsMenu';
 import { JournalImportModal } from './JournalImportModal';
 import { MethodsTab } from './MethodsTab';
@@ -29,6 +30,7 @@ const TABS: { key: FinanceTab; tab: string }[] = [
   { key: 'documents', tab: 'Документи' },
   { key: 'receipts', tab: 'Чеки' },
   { key: 'methods', tab: 'Методи оплат і каси' },
+  { key: 'categories', tab: 'Категорії витрат' },
 ];
 
 /** Подписи счётчиков пакета импорта журнала (stats в истории импортов). */
@@ -56,8 +58,8 @@ export function FinancesPage() {
   };
   const [from, to] = period(search);
   const props = { search, setSearch };
-  // Методи оплат — справочник, без периода: там только импорт журнала и история
-  const periodic = search.tab !== 'methods';
+  // Методи оплат и категории — справочники, без периода: там только импорт журнала и история
+  const periodic = search.tab !== 'methods' && search.tab !== 'categories';
   const onError = (e: unknown) => void message.error(errorMessage(e));
 
   const onMenu = (key: FinancesAction) => {
@@ -105,6 +107,7 @@ export function FinancesPage() {
       {search.tab === 'documents' && <DocumentsTab {...props} />}
       {search.tab === 'receipts' && <ReceiptsTab {...props} />}
       {search.tab === 'methods' && <MethodsTab />}
+      {search.tab === 'categories' && <ExpenseCategoriesTab />}
       <JournalImportModal
         open={importOpen}
         onClose={() => {

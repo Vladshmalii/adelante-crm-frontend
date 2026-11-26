@@ -7,9 +7,9 @@
 
 import io
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
@@ -26,6 +26,7 @@ from app.models.master import AccountKind, Client, ClientAccount
 from app.models.shard import (
     SYSTEM_METHOD_TYPES,
     AuditAction,
+    AuditLog,
     CashRegister,
     CommissionPayer,
     CommissionType,
@@ -137,6 +138,7 @@ async def dashboard(
     location: LocationFilter = None,
 ) -> Envelope[DashboardOut]:
     ops_query = select(FinanceOperation).where(
+        FinanceOperation.alive(),
         FinanceOperation.status == OperationStatus.COMPLETED,
         FinanceOperation.date >= date_from,
         FinanceOperation.date < date_to,
@@ -445,7 +447,7 @@ async def list_operations(
     page: int = 1,
     per_page: Annotated[int, Query(alias="perPage", le=200)] = 50,
 ) -> Envelope[list[OperationOut]]:
-    query = select(FinanceOperation)
+    query = select(FinanceOperation).where(FinanceOperation.alive())
     if master_id is not None:
         query = query.where(FinanceOperation.record_id.in_(_master_records(master_id)))
     if location:
@@ -554,6 +556,70 @@ class OperationPatchIn(ApiModel):
     description: str | None = None
     date: LocalDatetime | None = None
     status: OperationStatus | None = None
+    # Касса и способ оплаты; null — снять. У перевода обе кассы обязательны и различны.
+    payment_method_id: uuid.UUID | None = None
+    cash_register_id: uuid.UUID | None = None
+    target_cash_register_id: uuid.UUID | None = None
+
+
+# Ссылки операции в диффе журнала — названиями, а не id: их показывают «Зміни»
+# и история операции. Ключи совпадают с полями OperationOut.
+_REF_AUDIT_KEYS = {
+    "cash_register_id": "cashRegister",
+    "target_cash_register_id": "targetCashRegister",
+    "payment_method_id": "paymentMethod",
+}
+
+
+async def _alive_operation(tenant_session, operation_id: uuid.UUID) -> FinanceOperation:
+    op = await tenant_session.get(FinanceOperation, operation_id)
+    if op is None or op.deleted_at is not None:
+        raise HTTPException(404, "Операцію не знайдено")
+    return op
+
+
+async def _validate_operation_refs(tenant_session, op: FinanceOperation, updates: dict) -> None:
+    """Касса и способ оплаты после правки; новые значения проверяются, старые — нет."""
+    register_id = updates.get("cash_register_id", op.cash_register_id)
+    target_id = updates.get("target_cash_register_id", op.target_cash_register_id)
+    if op.type == OperationType.TRANSFER:
+        if register_id is None or target_id is None:
+            raise HTTPException(422, "Для переказу вкажіть касу-відправника і касу-отримувача")
+        if register_id == target_id:
+            raise HTTPException(422, "Каса-відправник і каса-отримувач мають відрізнятися")
+    elif target_id is not None:
+        raise HTTPException(422, "Каса-отримувач вказується лише для переказу")
+    for field in ("cash_register_id", "target_cash_register_id"):
+        value = updates.get(field)
+        if value is not None and value != getattr(op, field):
+            await _active_register(tenant_session, value)
+    method_id = updates.get("payment_method_id")
+    if (
+        method_id is not None
+        and method_id != op.payment_method_id
+        and await tenant_session.get(PaymentMethod, method_id) is None
+    ):
+        raise HTTPException(422, "Спосіб оплати не знайдено")
+
+
+async def _ref_changes(
+    tenant_session, op: FinanceOperation, refs: dict[str, uuid.UUID | None]
+) -> dict[str, list[str | None]]:
+    """Дифф кассы/способа оплаты названиями: {"cashRegister": [было, стало]}."""
+    ids = {getattr(op, f) for f in refs} | set(refs.values())
+    ids.discard(None)
+    names: dict[uuid.UUID, str] = {}
+    if ids:
+        for model in (CashRegister, PaymentMethod):
+            for ref in await tenant_session.scalars(select(model).where(model.id.in_(ids))):
+                names[ref.id] = ref.name
+    return {
+        _REF_AUDIT_KEYS[field]: [
+            names.get(old) if (old := getattr(op, field)) else None,
+            names.get(new) if new else None,
+        ]
+        for field, new in refs.items()
+    }
 
 
 @router.patch("/operations/{operation_id}", response_model=Envelope[OperationOut])
@@ -563,13 +629,15 @@ async def patch_operation(
     author: CurrentAuthor,
     tenant_session: TenantSession,
 ) -> Envelope[OperationOut]:
-    op = await tenant_session.get(FinanceOperation, operation_id)
-    if op is None:
-        raise HTTPException(404, "Операцію не знайдено")
+    op = await _alive_operation(tenant_session, operation_id)
     updates = body.model_dump(exclude_unset=True, by_alias=False)
     if op.type == OperationType.EXPENSE and "category" in updates:
         updates["category"] = await _expense_category_name(tenant_session, updates["category"])
-    changes = diff_fields(op, updates)
+    await _validate_operation_refs(tenant_session, op, updates)
+
+    plain = {k: v for k, v in updates.items() if k not in _REF_AUDIT_KEYS}
+    refs = {k: v for k, v in updates.items() if k in _REF_AUDIT_KEYS and v != getattr(op, k)}
+    changes = diff_fields(op, plain) | await _ref_changes(tenant_session, op, refs)
     for field, value in updates.items():
         setattr(op, field, value)
     if changes:
@@ -585,6 +653,113 @@ async def patch_operation(
         )
     methods, registers = await _refs(tenant_session, [op])
     return Envelope(data=_operation_out(op, methods, registers))
+
+
+@router.delete("/operations/{operation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_operation(
+    operation_id: uuid.UUID,
+    author: CurrentAuthor,
+    tenant_session: TenantSession,
+) -> None:
+    """Мягкое удаление: операция уходит из списков, балансов касс, дашборда и выгрузок.
+
+    Связанный чек (оплата визита, продажа) не меняется — его сумма и статус
+    остаются прежними; отменить чек целиком — POST /receipts/{id}/cancel.
+    """
+    op = await _alive_operation(tenant_session, operation_id)
+    op.deleted_at = datetime.now(UTC)
+    write_audit(
+        tenant_session,
+        entity="finance",
+        entity_id=op.id,
+        entity_name=_operation_title(op),
+        action=AuditAction.DELETED,
+        author_id=author.id,
+        author_name=author.name,
+    )
+
+
+class OperationHistoryItem(ApiModel):
+    """Шаг истории операции: кто и когда, и какой операция стала после шага."""
+
+    id: str
+    at: datetime
+    action: AuditAction
+    author: PersonRef
+    type: OperationType
+    amount: Decimal
+    cash_register: str | None
+    # Только перевод: касса-получатель
+    target_cash_register: str | None
+    # Дифф шага {"поле": [было, стало]}; у создания и удаления — null
+    changes: dict[str, Any] | None
+
+
+@router.get(
+    "/operations/{operation_id}/history",
+    response_model=Envelope[list[OperationHistoryItem]],
+)
+async def operation_history(
+    operation_id: uuid.UUID,
+    tenant_session: TenantSession,
+) -> Envelope[list[OperationHistoryItem]]:
+    """История операции из audit_log, новые шаги сверху; есть и у удалённой операции.
+
+    Состояние после каждого шага восстанавливается от текущего назад по диффам:
+    сумма и кассы меняются только через PATCH, а он пишет их в журнал.
+    У операций из чека и импорта Altegio своей записи о создании нет —
+    создание подставляется из самой операции.
+    """
+    op = await tenant_session.get(FinanceOperation, operation_id)
+    if op is None:
+        raise HTTPException(404, "Операцію не знайдено")
+    rows = list(
+        await tenant_session.scalars(
+            select(AuditLog)
+            .where(AuditLog.entity == "finance", AuditLog.entity_id == str(op.id))
+            .order_by(AuditLog.created_at.desc(), AuditLog.id)
+        )
+    )
+    _, registers = await _refs(tenant_session, [op])
+    state: dict[str, Any] = {
+        "amount": op.amount,
+        "cashRegister": registers.get(op.cash_register_id) if op.cash_register_id else None,
+        "targetCashRegister": (
+            registers.get(op.target_cash_register_id) if op.target_cash_register_id else None
+        ),
+    }
+
+    def step(
+        id_: str,
+        at: datetime,
+        action: AuditAction,
+        author: PersonRef,
+        changes: dict[str, Any] | None,
+    ) -> OperationHistoryItem:
+        return OperationHistoryItem(
+            id=id_,
+            at=at,
+            action=action,
+            author=author,
+            type=op.type,
+            amount=Decimal(str(state["amount"])),
+            cash_register=state["cashRegister"],
+            target_cash_register=state["targetCashRegister"],
+            changes=changes,
+        )
+
+    items: list[OperationHistoryItem] = []
+    for row in rows:
+        author = PersonRef(id=str(row.author_id) if row.author_id else None, name=row.author_name)
+        items.append(step(str(row.id), row.created_at, row.action, author, row.details))
+        # Шаг назад: состояние до этой правки
+        for key, change in (row.details or {}).items():
+            if key in state and isinstance(change, list) and len(change) == 2:
+                state[key] = change[0]
+    if not any(r.action == AuditAction.CREATED for r in rows):
+        author = PersonRef(id=str(op.author_id) if op.author_id else None, name=op.author_name)
+        items.append(step(f"created-{op.id}", op.created_at, AuditAction.CREATED, author, None))
+    return Envelope(data=items)
 
 
 # --- Документы --------------------------------------------------------------
@@ -1266,7 +1441,7 @@ def _register_movements():
     Перевод без получателя (старые данные) баланс не меняет. date — для баланса
     на момент (импорт и экспорт журнала Altegio, altegio-finances.md).
     """
-    completed = FinanceOperation.status == OperationStatus.COMPLETED
+    completed = FinanceOperation.alive() & (FinanceOperation.status == OperationStatus.COMPLETED)
     own = select(
         FinanceOperation.cash_register_id.label("register_id"),
         case(
@@ -1576,7 +1751,9 @@ async def export_operations(
     from openpyxl import Workbook
 
     query = select(FinanceOperation).where(
-        FinanceOperation.date >= date_from, FinanceOperation.date < date_to
+        FinanceOperation.alive(),
+        FinanceOperation.date >= date_from,
+        FinanceOperation.date < date_to,
     )
     if master_id is not None:
         query = query.where(FinanceOperation.record_id.in_(_master_records(master_id)))

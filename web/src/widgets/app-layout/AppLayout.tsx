@@ -6,9 +6,9 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link, type LinkProps, useLocation, useNavigate } from '@tanstack/react-router';
-import { Button, ConfigProvider, Dropdown, Select } from 'antd';
+import { Button, ConfigProvider, Dropdown } from 'antd';
 import { type ReactNode, useEffect } from 'react';
 
 import { canAccess, meQueryOptions, useViewer } from '@/shared/auth';
@@ -19,11 +19,11 @@ import { MiniCalendar } from '@/widgets/mini-calendar';
 import { NotificationsBell } from '@/widgets/notifications';
 
 import { GlobalSearch } from './GlobalSearch';
+import { SalonSwitcher } from './SalonSwitcher';
 
 import { menuItems } from './menu';
 
 export function AppLayout({ children }: { children: ReactNode }) {
-  const queryClient = useQueryClient();
   const { data: me } = useSuspenseQuery(meQueryOptions);
   const { viewer } = useViewer();
   const routes = menuItems
@@ -33,8 +33,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
 
   const { themeMode, toggleTheme, siderCollapsed, setSiderCollapsed } = usePreferencesStore();
-  const salonId = useSessionStore((s) => s.salonId);
-  const setSalonId = useSessionStore((s) => s.setSalonId);
   const logout = useSessionStore((s) => s.clear);
 
   // Alt+N — новая запись из любого раздела.
@@ -51,14 +49,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
     };
   }, [navigate]);
 
-  const switchSalon = (id: string) => {
-    setSalonId(id);
-    // Все данные, кроме профиля, принадлежат салону — сбрасываем и грузим заново.
-    void queryClient.resetQueries({ predicate: (q) => q.queryKey[0] !== 'auth' });
-    // Профиль тоже зависит от салона (должность, оклад в этом салоне).
-    void queryClient.invalidateQueries({ queryKey: meQueryOptions.queryKey });
-  };
-
   return (
     <ProLayout
       title="Adelante CRM"
@@ -67,6 +57,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
       fixSiderbar
       route={{ path: '/', routes }}
       location={{ pathname }}
+      // Слева в шапке вместо логотипа и названия — текущий салон (выбор или название).
+      // На мобильном ProLayout эту часть не рисует — там салон уходит в действия справа.
+      headerTitleRender={() => <SalonSwitcher />}
       collapsed={siderCollapsed}
       onCollapse={setSiderCollapsed}
       // Мини-календарь с загрузкой дней и «Додати запис» — над меню; в свёрнутом меню не помещается.
@@ -84,19 +77,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
         // ProLayout отдаёт path как string; все пути берутся из типизированного menuItems.
         item.path ? <Link to={item.path as LinkProps['to']}>{dom}</Link> : dom
       }
-      actionsRender={() => [
+      actionsRender={({ isMobile }) => [
+        isMobile && <SalonSwitcher key="salon" />,
         <GlobalSearch key="search" />,
         <NotificationsBell key="bell" />,
-        me.salons.length > 1 && (
-          <Select
-            key="salon"
-            size="small"
-            style={{ minWidth: 160 }}
-            value={salonId}
-            onChange={switchSalon}
-            options={me.salons.map((s) => ({ value: s.id, label: s.name }))}
-          />
-        ),
         <Button
           key="theme"
           type="text"

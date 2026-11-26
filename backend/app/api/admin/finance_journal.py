@@ -274,6 +274,7 @@ async def _plan(
     if register_ids:
         ops = await session.scalars(
             select(FinanceOperation).where(
+                FinanceOperation.alive(),
                 FinanceOperation.status == OperationStatus.COMPLETED,
                 FinanceOperation.date >= _minute(period_from),
                 FinanceOperation.date < _minute(period_to) + MINUTE,
@@ -656,6 +657,7 @@ async def export_journal(
         await tenant_session.scalars(
             select(FinanceOperation)
             .where(
+                FinanceOperation.alive(),
                 FinanceOperation.status == OperationStatus.COMPLETED,
                 FinanceOperation.cash_register_id.is_not(None),
                 FinanceOperation.date >= date_from,

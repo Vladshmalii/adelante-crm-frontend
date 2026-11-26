@@ -1,10 +1,4 @@
-import {
-  EditOutlined,
-  MinusCircleOutlined,
-  PlusOutlined,
-  SwapOutlined,
-  TagsOutlined,
-} from '@ant-design/icons';
+import { EditOutlined, MinusCircleOutlined, PlusOutlined, SwapOutlined } from '@ant-design/icons';
 import { ProCard, type ProColumns, ProTable, StatisticCard } from '@ant-design/pro-components';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Empty, Space, Switch, Tag, Tooltip } from 'antd';
@@ -19,7 +13,6 @@ import { cashRegistersQueryOptions, paymentMethodsQueryOptions } from '../api/fi
 import { commissionPayerLabels, methodTypeLabels } from '../model/labels';
 import { CashMovementModal, type CashMovementKind } from './CashMovementModal';
 import { CashRegisterFormModal } from './CashRegisterFormModal';
-import { ExpenseCategoriesModal } from './ExpenseCategoriesModal';
 import { PaymentMethodFormModal } from './PaymentMethodFormModal';
 
 type Method = Schema<'PaymentMethodOut'>;
@@ -36,7 +29,6 @@ export function MethodsTab() {
   const update = useUpdatePaymentMethod();
   const [form, setForm] = useState<{ method?: Method } | null>(null);
   const [registerOpen, setRegisterOpen] = useState(false);
-  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [movement, setMovement] = useState<{
     kind: CashMovementKind;
     cashRegisterId: string;
@@ -118,14 +110,6 @@ export function MethodsTab() {
         style={{ marginBottom: 16 }}
         extra={
           <Space>
-            <Button
-              icon={<TagsOutlined />}
-              onClick={() => {
-                setCategoriesOpen(true);
-              }}
-            >
-              Категорії витрат
-            </Button>
             <Button
               icon={<PlusOutlined />}
               onClick={() => {
@@ -218,12 +202,6 @@ export function MethodsTab() {
         movement={movement}
         onClose={() => {
           setMovement(null);
-        }}
-      />
-      <ExpenseCategoriesModal
-        open={categoriesOpen}
-        onClose={() => {
-          setCategoriesOpen(false);
         }}
       />
     </>

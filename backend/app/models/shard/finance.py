@@ -354,3 +354,11 @@ class FinanceOperation(ShardBase):
     author_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     author_name: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Мягкое удаление (DELETE /finances/operations/{id}): удалённая операция пропадает
+    # из списков, балансов касс, дашборда и выгрузок; её история остаётся в audit_log.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @classmethod
+    def alive(cls):
+        """Фильтр «не удалена» — обязателен во всех выборках операций."""
+        return cls.deleted_at.is_(None)

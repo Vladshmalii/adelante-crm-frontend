@@ -65,6 +65,21 @@ export function useUpdateOperation() {
   });
 }
 
+/** Мягкое удаление: операция уходит из списков, балансов касс и дашборда. */
+export function useDeleteOperation() {
+  const onSuccess = useInvalidateFinances();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      unwrap(
+        await api.DELETE('/api/admin/v1/finances/operations/{operation_id}', {
+          params: idPath('operation_id', id),
+        }),
+      );
+    },
+    onSuccess,
+  });
+}
+
 export function useCreateDocument() {
   const onSuccess = useInvalidateFinances();
   return useMutation({

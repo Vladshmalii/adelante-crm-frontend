@@ -2,7 +2,14 @@ import { z } from 'zod';
 
 import { currentMonth, dayRangeToApi } from '@/shared/lib';
 
-export const FINANCE_TABS = ['overview', 'operations', 'documents', 'receipts', 'methods'] as const;
+export const FINANCE_TABS = [
+  'overview',
+  'operations',
+  'documents',
+  'receipts',
+  'methods',
+  'categories',
+] as const;
 export type FinanceTab = (typeof FINANCE_TABS)[number];
 
 /**

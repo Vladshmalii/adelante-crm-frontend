@@ -336,3 +336,98 @@ def test_expense_categories(w: World) -> None:
     assert "Квіти" not in names
     ops = api.get(f"/finances/operations?cashRegisterId={register['id']}", token=s.su, salon=s.id)
     assert [o["category"] for o in ops] == ["Квіти"]
+
+
+def test_edit_registers_delete_and_history(w: World) -> None:
+    api, s = w.s.api, w.s
+    old, new = _register(s, "Стара"), _register(s, "Нова")
+    when = f"{date.today() - timedelta(days=1)}T12:00:00"
+    revenue = lambda: float(
+        api.get(f"/finances/dashboard?{w.period}", token=s.su, salon=s.id)["totalRevenue"]
+    )
+    before = revenue()
+    op = api.post(
+        "/finances/operations",
+        token=s.su,
+        salon=s.id,
+        expect=201,
+        json={"type": "income", "amount": 100, "date": when, "cashRegisterId": old["id"]},
+    )
+    assert revenue() == before + 100
+
+    # Касса и способ оплаты теперь редактируются
+    edited = api.patch(
+        f"/finances/operations/{op['id']}",
+        token=s.su,
+        salon=s.id,
+        json={"amount": 150, "cashRegisterId": new["id"], "paymentMethodId": w.cash_center["id"]},
+    )
+    assert edited["cashRegister"]["name"] == "Нова"
+    assert edited["paymentMethod"]["name"] == "Готівка"
+    balances = _balances(s)
+    assert (balances[old["id"]], balances[new["id"]]) == (0, 150)
+    api.patch(
+        f"/finances/operations/{op['id']}",
+        token=s.su,
+        salon=s.id,
+        expect=422,
+        json={"targetCashRegisterId": old["id"]},
+    )
+
+    # Удаление мягкое: пропадает из списка, балансов и дашборда
+    api.delete(f"/finances/operations/{op['id']}", token=s.su, salon=s.id, expect=204)
+    assert _balances(s)[new["id"]] == 0
+    assert revenue() == before
+    ops = api.get(f"/finances/operations?cashRegisterId={new['id']}", token=s.su, salon=s.id)
+    assert ops == []
+    api.patch(f"/finances/operations/{op['id']}", token=s.su, salon=s.id, expect=404, json={})
+    api.delete(f"/finances/operations/{op['id']}", token=s.su, salon=s.id, expect=404)
+
+    # История: новые шаги сверху, состояние после каждого шага
+    history = api.get(f"/finances/operations/{op['id']}/history", token=s.su, salon=s.id)
+    assert [(h["action"], float(h["amount"]), h["cashRegister"]) for h in history] == [
+        ("deleted", 150, "Нова"),
+        ("updated", 150, "Нова"),
+        ("created", 100, "Стара"),
+    ]
+    assert all(h["type"] == "income" and h["author"]["name"] for h in history)
+    assert history[1]["changes"]["cashRegister"] == ["Стара", "Нова"]
+
+
+def test_transfer_registers_edit(w: World) -> None:
+    api, s = w.s.api, w.s
+    a, b, c = _register(s, "А"), _register(s, "Б"), _register(s, "В")
+    transfer = api.post(
+        "/finances/operations",
+        token=s.su,
+        salon=s.id,
+        expect=201,
+        json={
+            "type": "transfer",
+            "amount": 40,
+            "date": "2026-10-01T10:00:00",
+            "cashRegisterId": a["id"],
+            "targetCashRegisterId": b["id"],
+        },
+    )
+    for bad in ({"targetCashRegisterId": a["id"]}, {"cashRegisterId": None}):
+        api.patch(
+            f"/finances/operations/{transfer['id']}", token=s.su, salon=s.id, expect=422, json=bad
+        )
+    api.patch(
+        f"/finances/operations/{transfer['id']}",
+        token=s.su,
+        salon=s.id,
+        json={"targetCashRegisterId": c["id"]},
+    )
+    balances = _balances(s)
+    assert (balances[a["id"]], balances[b["id"]], balances[c["id"]]) == (-40, 0, 40)
+    history = api.get(f"/finances/operations/{transfer['id']}/history", token=s.su, salon=s.id)
+    assert [h["targetCashRegister"] for h in history] == ["В", "Б"]
+
+
+def test_receipt_operation_history_has_creation(w: World) -> None:
+    api, s = w.s.api, w.s
+    (op,) = api.get(f"/finances/operations?masterId={w.m1['id']}", token=s.su, salon=s.id)
+    history = api.get(f"/finances/operations/{op['id']}/history", token=s.su, salon=s.id)
+    assert [(h["action"], float(h["amount"])) for h in history] == [("created", 300)]

@@ -9,6 +9,7 @@ export const financesKeys = {
   dashboard: (dateFrom: string, dateTo: string) =>
     [...financesKeys.all, 'dashboard', dateFrom, dateTo] as const,
   operations: (p: object) => [...financesKeys.all, 'operations', p] as const,
+  operationHistory: (id: string) => [...financesKeys.all, 'operation-history', id] as const,
   documents: (p: object) => [...financesKeys.all, 'documents', p] as const,
   receipts: (p: object) => [...financesKeys.all, 'receipts', p] as const,
   methods: () => [...financesKeys.all, 'methods'] as const,
@@ -37,6 +38,19 @@ export const operationsQueryOptions = (params: ReturnType<typeof operationsParam
         await api.GET('/api/admin/v1/finances/operations', { params: { query: params }, signal }),
       ),
     placeholderData: keepPreviousData,
+  });
+
+/** История операции: новые шаги сверху, у каждого — сумма и каса после шага. */
+export const operationHistoryQueryOptions = (id: string) =>
+  queryOptions({
+    queryKey: financesKeys.operationHistory(id),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/api/admin/v1/finances/operations/{operation_id}/history', {
+          params: { path: { operation_id: id } },
+          signal,
+        }),
+      ).data,
   });
 
 export const documentsQueryOptions = (params: ReturnType<typeof documentsParams>) =>

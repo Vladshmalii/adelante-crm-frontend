@@ -17,6 +17,13 @@ export const operationStatusLabels: Record<Schema<'OperationStatus'>, Label> = {
   cancelled: { text: 'Скасовано', color: 'default' },
 };
 
+/** Шаг истории операции (журнал изменений). */
+export const historyActionLabels: Record<Schema<'AuditAction'>, Label> = {
+  created: { text: 'Створено', color: 'green' },
+  updated: { text: 'Змінено', color: 'blue' },
+  deleted: { text: 'Видалено', color: 'red' },
+};
+
 export const documentTypeLabels: Record<Schema<'DocumentType'>, string> = {
   receipt: 'Чек',
   invoice: 'Рахунок',
