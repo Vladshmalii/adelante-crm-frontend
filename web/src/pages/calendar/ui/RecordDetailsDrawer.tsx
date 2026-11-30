@@ -48,6 +48,7 @@ import { clientCardQueryOptions, recordQueryOptions } from '../api/calendar.quer
 import { reminderStatus } from '../model/reminder';
 import { durationMinutes } from '../model/time';
 import { ReminderBlock } from './ReminderBlock';
+import { CROSS_BRANCH_DECLINED, useCrossBranchConfirm } from './use-cross-branch';
 
 type RecordDetail = Schema<'RecordDetailOut'>;
 type RecordItem = Schema<'RecordOut'>;
@@ -84,6 +85,7 @@ export function RecordDetailsDrawer({
   const { message } = App.useApp();
   const { can } = useViewer();
   const setStatus = useSetRecordStatus();
+  const crossBranch = useCrossBranchConfirm();
   const {
     data: record,
     isPending,
@@ -98,12 +100,15 @@ export function RecordDetailsDrawer({
 
   const changeStatus = (status: Status) => {
     if (!record) return;
-    setStatus.mutate(
-      { id: record.id, status },
-      {
-        onSuccess: () => void message.success(`Статус: ${recordStatusLabels[status].text}`),
-        onError: (e) => void message.error(errorMessage(e)),
+    // Вернуть «не прийшов» в работу — время снова занято, возможен конфликт с другим филиалом.
+    void crossBranch((confirmCrossBranch) =>
+      setStatus.mutateAsync({ id: record.id, status, confirmCrossBranch }),
+    ).then(
+      (saved) => {
+        if (saved !== CROSS_BRANCH_DECLINED)
+          void message.success(`Статус: ${recordStatusLabels[status].text}`);
       },
+      (e: unknown) => void message.error(errorMessage(e)),
     );
   };
 

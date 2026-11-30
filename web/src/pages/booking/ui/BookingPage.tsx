@@ -84,7 +84,7 @@ export function BookingPage() {
 
   if (salon.isPending) {
     return (
-      <BookingShell>
+      <BookingShell backToSalons>
         <Spin size="large" style={{ display: 'block', margin: '120px auto' }} />
       </BookingShell>
     );
@@ -92,7 +92,7 @@ export function BookingPage() {
   if (salon.isError) {
     const notFound = salon.error instanceof ApiError && salon.error.status === 404;
     return (
-      <BookingShell>
+      <BookingShell backToSalons>
         <BookingCard>
           <Result
             status={notFound ? '404' : 'error'}
@@ -117,7 +117,7 @@ export function BookingPage() {
 
   if (booking) {
     return (
-      <BookingShell>
+      <BookingShell backToSalons>
         <SuccessView
           booking={booking}
           salon={salon.data}
@@ -166,7 +166,7 @@ export function BookingPage() {
   };
 
   return (
-    <BookingShell>
+    <BookingShell backToSalons>
       <SalonHeader salon={salon.data} />
       <StepsBar steps={STEPS} current={index} />
       <BookingCard>

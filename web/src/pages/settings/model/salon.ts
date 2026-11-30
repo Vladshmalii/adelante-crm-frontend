@@ -9,6 +9,7 @@ export type SalonFormValues = Omit<SalonInfo, 'openedOn'> & { openedOn?: Dayjs |
 
 const TEXT_FIELDS: Exclude<Field, 'openedOn'>[] = [
   'name',
+  'shortLabel',
   'legalName',
   'city',
   'address',

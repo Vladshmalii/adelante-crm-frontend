@@ -1,7 +1,7 @@
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { Select, Typography } from 'antd';
 
-import { meQueryOptions } from '@/shared/auth';
+import { meQueryOptions, useSwitchSalon } from '@/shared/auth';
 import { useSessionStore } from '@/shared/session';
 
 /**
@@ -9,18 +9,9 @@ import { useSessionStore } from '@/shared/session';
  * и просто название, если салон один.
  */
 export function SalonSwitcher() {
-  const queryClient = useQueryClient();
   const { data: me } = useSuspenseQuery(meQueryOptions);
   const salonId = useSessionStore((s) => s.salonId);
-  const setSalonId = useSessionStore((s) => s.setSalonId);
-
-  const switchSalon = (id: string) => {
-    setSalonId(id);
-    // Все данные, кроме профиля, принадлежат салону — сбрасываем и грузим заново.
-    void queryClient.resetQueries({ predicate: (q) => q.queryKey[0] !== 'auth' });
-    // Профиль тоже зависит от салона (должность, оклад в этом салоне).
-    void queryClient.invalidateQueries({ queryKey: meQueryOptions.queryKey });
-  };
+  const switchSalon = useSwitchSalon();
 
   if (me.salons.length <= 1) {
     const name = me.salons[0]?.name ?? 'Adelante CRM';

@@ -15,6 +15,7 @@ import type { Schema } from '@/shared/api';
 import { type Column, columnKey, isMovable, recordsOf } from '../model/columns';
 import { asDay, capitalize, dayOf, minutesOfDay, parseClock, todayInSalon } from '../model/time';
 import type { MoveTarget } from './DayGrid';
+import { type Block, ForeignChip } from './ForeignBlock';
 import { RecordCard } from './RecordCard';
 
 type RecordItem = Schema<'RecordOut'>;
@@ -23,6 +24,8 @@ interface WeekGridProps {
   days: string[];
   columns: Column[];
   records: RecordItem[];
+  /** Записи мастеров в других филиалах — плашки «місто 10:00–11:00». */
+  blocks?: Block[];
   onOpen: (record: RecordItem) => void;
   onOpenDay: (date: string) => void;
   onCreate: (target: MoveTarget) => void;
@@ -175,10 +178,15 @@ function WeekCell({
   column,
   date,
   records,
+  blocks,
   onOpen,
   onCreate,
   canCreateIn,
 }: WeekGridProps & { column: Column; date: string }) {
+  const foreign =
+    column.id === null
+      ? []
+      : (blocks ?? []).filter((b) => b.masterId === column.id && dayOf(b.startAt) === date);
   const { token } = theme.useToken();
   const { setNodeRef, isOver } = useDroppable({
     id: `${columnKey(column.id)}|${date}`,
@@ -217,9 +225,18 @@ function WeekCell({
               : undefined,
       }}
     >
-      {records.map((r) => (
-        <WeekCard key={r.id} record={r} onOpen={onOpen} />
-      ))}
+      {[
+        ...records.map((r) => ({
+          at: r.startAt,
+          node: <WeekCard key={r.id} record={r} onOpen={onOpen} />,
+        })),
+        ...foreign.map((b) => ({
+          at: b.startAt,
+          node: <ForeignChip key={b.recordId} block={b} />,
+        })),
+      ]
+        .sort((a, b) => a.at.localeCompare(b.at))
+        .map((x) => x.node)}
     </div>
   );
 }

@@ -1,20 +1,26 @@
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Calendar, Col, Empty, Flex, Row, Spin, Typography } from 'antd';
+import { useNavigate } from '@tanstack/react-router';
+import { Button, Calendar, Col, Empty, Flex, Row, Spin, theme, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 
 import type { Schema } from '@/shared/api';
 import { inSalonTz } from '@/shared/lib';
-import { lightPalette, withAlpha } from '@/shared/theme';
 import { QueryErrorAlert } from '@/shared/ui';
 
-import { availabilityQueryOptions, slotsQueryOptions } from '../api/booking.api';
-import { DAY_PART_LABELS, monthOf, slotsByPart, visitTime } from '../model/booking';
+import {
+  availabilityQueryOptions,
+  networkAvailabilityQueryOptions,
+  networkSlotsQueryOptions,
+  slotsQueryOptions,
+} from '../api/booking.api';
+import { DAY_PART_LABELS, formatDuration, monthOf, slotsByPart, visitTime } from '../model/booking';
 import { ANY_MASTER } from '../model/search';
 import { StepTitle } from './BookingShell';
 
 type Service = Schema<'app__api__booking__router__ServiceOut'>;
+type Slot = Schema<'app__api__booking__router__SlotOut'>;
 
 /** Запись открыта на 30 дней вперёд (как на бекенде). */
 const HORIZON_DAYS = 30;
@@ -39,27 +45,45 @@ export function DateTimeStep({
   onDate,
   onSlot,
 }: DateTimeStepProps) {
+  const { token } = theme.useToken();
   const masterId = master === ANY_MASTER ? null : master;
   const today = inSalonTz(new Date()).format('YYYY-MM-DD');
   const lastDay = dayjs(today).add(HORIZON_DAYS, 'day');
   const [panel, setPanel] = useState<Dayjs>(dayjs(date ?? today).startOf('month'));
 
   const month = monthOf(panel.format('YYYY-MM-DD'));
-  const availability = useQuery(availabilityQueryOptions(slug, service.id, masterId, month));
-  const available = new Set(availability.data ?? []);
+  // Конкретный мастер может работать и в других филиалах — дни подсвечиваются по всем.
+  const availability = useQuery({
+    ...availabilityQueryOptions(slug, service.id, masterId, month),
+    enabled: masterId === null,
+  });
+  const network = useQuery({
+    ...networkAvailabilityQueryOptions(slug, service.id, masterId ?? '', month),
+    enabled: masterId !== null,
+  });
+  const available = new Set(
+    masterId === null
+      ? (availability.data ?? [])
+      : (network.data ?? []).flatMap((branch) => branch.dates),
+  );
+  const loadingDays = masterId === null ? availability.isFetching : network.isFetching;
+  const daysError = masterId === null ? availability.error : network.error;
   const canPrev = panel.isAfter(dayjs(today), 'month');
   const canNext = panel.isBefore(lastDay, 'month');
 
   return (
     <>
       <StepTitle title="Оберіть дату і час" subtitle="Виберіть зручний час для візиту" />
-      <QueryErrorAlert error={availability.error} onRetry={() => void availability.refetch()} />
+      <QueryErrorAlert
+        error={daysError}
+        onRetry={() => void (masterId === null ? availability.refetch() : network.refetch())}
+      />
       <Row gutter={[24, 16]}>
         <Col xs={24} md={12}>
           <div
             style={{
-              background: withAlpha(lightPalette.muted, 0.3),
-              borderRadius: 12,
+              background: token.colorFillQuaternary,
+              borderRadius: token.borderRadiusLG,
               padding: 12,
             }}
           >
@@ -100,8 +124,8 @@ export function DateTimeStep({
                 </Flex>
               )}
             />
-            {availability.isFetching && <Spin size="small" style={{ display: 'block' }} />}
-            {!availability.isFetching && available.size === 0 && (
+            {loadingDays && <Spin size="small" style={{ display: 'block' }} />}
+            {!loadingDays && available.size === 0 && (
               <Typography.Text type="secondary" style={{ display: 'block', textAlign: 'center' }}>
                 У цьому місяці вільного часу немає
                 {canNext ? ' — перегляньте наступний' : ''}
@@ -110,7 +134,16 @@ export function DateTimeStep({
           </div>
         </Col>
         <Col xs={24} md={12}>
-          {date ? (
+          {date && masterId !== null ? (
+            <NetworkSlots
+              slug={slug}
+              serviceId={service.id}
+              masterId={masterId}
+              date={date}
+              selected={slot}
+              onSelect={onSlot}
+            />
+          ) : date ? (
             <Slots
               slug={slug}
               serviceId={service.id}
@@ -166,39 +199,142 @@ function Slots({
       {data.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="На цей день вільного часу немає" />
       ) : (
-        slotsByPart(data).map(([part, slots]) => (
-          <div key={part} style={{ marginBottom: 12 }}>
-            <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 6 }}>
-              {DAY_PART_LABELS[part]}
-            </Typography.Text>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))',
-                gap: 8,
-              }}
-            >
-              {slots.map((s) => {
-                const active = s.start_at === selected;
-                return (
-                  <Button
-                    key={s.start_at}
-                    type={active ? 'primary' : 'default'}
-                    style={
-                      active ? undefined : { borderColor: withAlpha(lightPalette.primary, 0.2) }
-                    }
-                    onClick={() => {
-                      onSelect(s.start_at);
-                    }}
-                  >
-                    {visitTime(s.start_at)}
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
-        ))
+        <SlotGrid slots={data} selected={selected} onSelect={onSelect} />
       )}
+    </>
+  );
+}
+
+/** Свободное время кнопками по частям дня. */
+function SlotGrid({
+  slots: all,
+  selected,
+  onSelect,
+}: {
+  slots: Slot[];
+  selected?: string;
+  onSelect: (slot: string) => void;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <>
+      {slotsByPart(all).map(([part, slots]) => (
+        <div key={part} style={{ marginBottom: 12 }}>
+          <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 6 }}>
+            {DAY_PART_LABELS[part]}
+          </Typography.Text>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))',
+              gap: 8,
+            }}
+          >
+            {slots.map((s) => {
+              const active = s.start_at === selected;
+              return (
+                <Button
+                  key={s.start_at}
+                  type={active ? 'primary' : 'default'}
+                  style={active ? undefined : { borderColor: token.colorBorder }}
+                  onClick={() => {
+                    onSelect(s.start_at);
+                  }}
+                >
+                  {visitTime(s.start_at)}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Свободное время мастера в этом и других его филиалах. Время другого филиала ведёт на запись
+ * в том филиале (его адрес, услуга и цена) — сразу к шагу «Ваші дані».
+ */
+function NetworkSlots({
+  slug,
+  serviceId,
+  masterId,
+  date,
+  selected,
+  onSelect,
+}: {
+  slug: string;
+  serviceId: string;
+  masterId: string;
+  date: string;
+  selected?: string;
+  onSelect: (slot: string) => void;
+}) {
+  const navigate = useNavigate();
+  const {
+    data = [],
+    isPending,
+    error,
+    refetch,
+  } = useQuery(networkSlotsQueryOptions(slug, serviceId, masterId, date));
+  if (isPending) return <Spin style={{ display: 'block', margin: '40px auto' }} />;
+  const withSlots = data.filter((branch) => branch.slots.length > 0);
+  const others = data.length > 1;
+  return (
+    <>
+      <QueryErrorAlert error={error} onRetry={() => void refetch()} />
+      <Typography.Text
+        strong
+        style={{ display: 'block', marginBottom: 12, textTransform: 'capitalize' }}
+      >
+        {dayjs(date).format('dddd, D MMMM')}
+      </Typography.Text>
+      {withSlots.length === 0 && (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="На цей день вільного часу немає" />
+      )}
+      {withSlots.map((branch) => (
+        <div key={branch.salon.slug} style={{ marginBottom: 16 }}>
+          {others && (
+            <div style={{ marginBottom: 8 }}>
+              <Typography.Text strong>
+                {branch.current ? 'У цій філії' : `Філія: ${branch.salon.name}`}
+              </Typography.Text>
+              {!branch.current && (
+                <Typography.Text type="secondary" style={{ display: 'block' }}>
+                  {[
+                    branch.salon.address,
+                    `${branch.service_name} · ${Number(branch.price)} ₴ · ${formatDuration(branch.duration_minutes)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Typography.Text>
+              )}
+            </div>
+          )}
+          <SlotGrid
+            slots={branch.slots}
+            selected={branch.current ? selected : undefined}
+            onSelect={(slot) => {
+              if (branch.current) {
+                onSelect(slot);
+                return;
+              }
+              void navigate({
+                to: '/booking/$slug',
+                params: { slug: branch.salon.slug },
+                search: {
+                  step: 'details',
+                  service: branch.service_id,
+                  master: masterId,
+                  date,
+                  slot,
+                },
+              });
+            }}
+          />
+        </div>
+      ))}
     </>
   );
 }

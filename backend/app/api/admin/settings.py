@@ -33,6 +33,7 @@ router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(
 class SalonInfoOut(ApiModel):
     name: str
     legal_name: str | None
+    short_label: str | None
     city: str | None
     address: str | None
     phone: str | None
@@ -49,6 +50,7 @@ class SalonInfoPatchIn(ApiModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     legal_name: str | None = Field(default=None, max_length=255)
+    short_label: str | None = Field(default=None, max_length=32)
     city: str | None = Field(default=None, max_length=128)
     address: str | None = Field(default=None, max_length=500)
     phone: str | None = Field(default=None, max_length=32)
@@ -124,6 +126,8 @@ async def patch_salon_info(
     changes.update({k: [current[k], new[k]] for k in new if current[k] != new[k]})
     if changes:
         await salon_settings.save_info(tenant_session, merged)
+        # Адрес, телефон, подпись филиала — в публичном списке салонов (/booking)
+        await invalidate_salons_cache(request.app.state.redis)
         write_audit(
             tenant_session,
             entity="settings",
@@ -195,6 +199,7 @@ class SalonSchedulePutOut(SalonScheduleOut):
 @router.put("/schedule", response_model=Envelope[SalonSchedulePutOut])
 async def put_salon_schedule(
     body: SalonScheduleIn,
+    request: Request,
     author: CurrentAuthor,
     salon_id: SalonId,
     master_session: MasterSession,
@@ -211,6 +216,8 @@ async def put_salon_schedule(
         raise HTTPException(422, "Потрібні всі дні тижня: " + ", ".join(salon_settings.WEEKDAYS))
     old = await salon_settings.load_schedule(tenant_session)
     await salon_settings.save_schedule(tenant_session, body.week)
+    # Часы работы — в карточке салона на /booking
+    await invalidate_salons_cache(request.app.state.redis)
     changes = {
         day: [
             _day_text(old[day]) if old else None,

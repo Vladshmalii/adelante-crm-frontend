@@ -49,11 +49,20 @@ export function useUpdateRecord() {
 export function useSetRecordStatus() {
   const changed = useRecordChanged();
   return useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: Schema<'RecordStatus'> }) =>
+    mutationFn: async ({
+      id,
+      status,
+      confirmCrossBranch,
+    }: {
+      id: string;
+      status: Schema<'RecordStatus'>;
+      /** Вернуть запись поверх занятости мастера в другом филиале. */
+      confirmCrossBranch?: boolean;
+    }) =>
       unwrap(
         await api.POST('/api/admin/v1/records/{record_id}/status', {
           params: { path: { record_id: id } },
-          body: { status },
+          body: { status, confirmCrossBranch },
         }),
       ).data,
     onSuccess: changed,

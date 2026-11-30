@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildIcs, formatDuration, groupServices, monthOf, slotsByPart } from './booking';
+import {
+  buildIcs,
+  formatDuration,
+  groupServices,
+  monthOf,
+  slotsByPart,
+  todayHours,
+} from './booking';
 
 const service = (id: string, category: string) => ({
   id,
@@ -60,5 +67,19 @@ describe('сайт записи', () => {
     expect(ics).toContain('DTSTART:20261007T113000Z');
     expect(ics).toContain('SUMMARY:Стрижка\\; жіноча');
     expect(ics).toContain('LOCATION:Київ\\, вул. Хрещатик\\, 1');
+  });
+});
+
+describe('часы работы сегодня', () => {
+  const week = {
+    monday: { is_work_day: true, start: '09:00:00', end: '20:00:00' },
+    sunday: { is_work_day: false, start: null, end: null },
+  };
+
+  it('рабочий день — часы, выходной — «вихідний», нет графика — null', () => {
+    // 30.11.2026 — понедельник, 06.12.2026 — воскресенье (по Киеву)
+    expect(todayHours(week, new Date('2026-11-30T10:00:00Z'))).toBe('Сьогодні 09:00–20:00');
+    expect(todayHours(week, new Date('2026-12-06T10:00:00Z'))).toBe('Сьогодні вихідний');
+    expect(todayHours(null)).toBe(null);
   });
 });

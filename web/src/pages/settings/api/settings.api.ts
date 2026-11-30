@@ -7,7 +7,30 @@ export const settingsKeys = {
   salon: ['settings', 'salon'] as const,
   schedule: ['settings', 'schedule'] as const,
   notifications: ['settings', 'notifications'] as const,
+  travel: ['settings', 'travel-times'] as const,
 };
+
+/** Время на дорогу от этого салона до остальных доступных (мастер в нескольких филиалах). */
+export const travelTimesQueryOptions = () =>
+  queryOptions({
+    queryKey: settingsKeys.travel,
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/api/admin/v1/network/travel-times', { signal })).data,
+  });
+
+/** Сохранить время на дорогу; `minutes: null` — вернуть значение по умолчанию. */
+export function useSaveTravelTimes() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (items: Schema<'TravelTimeIn'>[]) =>
+      unwrap(await api.PUT('/api/admin/v1/network/travel-times', { body: { items } })).data,
+    onSuccess: (rows) => {
+      queryClient.setQueryData(settingsKeys.travel, rows);
+      // Блоки «місто / район» и свободное время в Розкладі считаются с дорогой.
+      void queryClient.invalidateQueries({ queryKey: ['records'] });
+    },
+  });
+}
 
 export const salonInfoQueryOptions = () =>
   queryOptions({

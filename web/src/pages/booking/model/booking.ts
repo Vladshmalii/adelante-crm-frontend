@@ -91,3 +91,33 @@ export function buildIcs(event: {
   ];
   return lines.join('\r\n');
 }
+
+const WEEKDAY_KEYS = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+] as const;
+
+interface SalonDay {
+  is_work_day: boolean;
+  start: string | null;
+  end: string | null;
+}
+
+/**
+ * Часы работы салона в день `now` (по Киеву): «Сьогодні 09:00–20:00», «Сьогодні вихідний»
+ * или `null`, если график не заполнен.
+ */
+export function todayHours(
+  schedule: Record<string, SalonDay> | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!schedule) return null;
+  const day = schedule[WEEKDAY_KEYS[inSalonTz(now).day()]];
+  if (!day?.is_work_day || !day.start || !day.end) return 'Сьогодні вихідний';
+  return `Сьогодні ${day.start.slice(0, 5)}–${day.end.slice(0, 5)}`;
+}

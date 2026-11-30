@@ -28,10 +28,18 @@ import redis as redis_sync
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.models.master import Administrator, Client, Master, Salon, administrator_salons
+from app.models.master import (
+    Administrator,
+    Client,
+    Master,
+    Salon,
+    SalonStatus,
+    administrator_salons,
+    master_salons,
+)
 from app.models.shard import Record, RecordStatus, ShiftKind, StaffShift
 from app.notifications.outbox import RECORD_CREATED, RECORD_UPDATED
-from app.timeutils import format_local, now_local
+from app.timeutils import format_local, now_local, to_local
 from workers import db, telegram
 from workers.celery_app import celery
 
@@ -321,6 +329,64 @@ def notify_shift_telegram(envelope: dict[str, Any]) -> None:
     telegram.send_message(chat_id, "\n".join(lines))
 
 
+# Событие для журналов других филиалов мастера: перечитать блоки занятости
+MASTER_BUSY_CHANGED = "master.busy_changed"
+
+
+def _other_branches(master_ids: set[str], salon_id: str) -> dict[str, set[str]]:
+    """Другие активные салоны мастеров → мастера, у которых там изменилась занятость."""
+    result: dict[str, set[str]] = {}
+    with db.master_session() as session:
+        rows = session.execute(
+            select(master_salons.c.salon_id, master_salons.c.master_id)
+            .join(Salon, Salon.id == master_salons.c.salon_id)
+            .where(
+                master_salons.c.master_id.in_([UUID(m) for m in master_ids]),
+                master_salons.c.is_active.is_(True),
+                Salon.status == SalonStatus.ACTIVE,
+                Salon.id != UUID(salon_id),
+            )
+        ).all()
+    for other, master_id in rows:
+        result.setdefault(str(other), set()).add(str(master_id))
+    return result
+
+
+def _busy_changed_envelopes(envelope: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    if envelope["event_type"] not in (RECORD_CREATED, RECORD_UPDATED):
+        return []
+    payload = envelope["payload"]
+    masters = {m for m in (payload.get("master_id"), payload.get("previous_master_id")) if m}
+    if not masters:
+        return []
+    dates = sorted(
+        {
+            to_local(datetime.fromisoformat(v)).date().isoformat()
+            for v in (payload.get("start_at"), payload.get("previous_start_at"))
+            if v
+        }
+    )
+    result = []
+    for salon_id, master_ids in _other_branches(masters, envelope["salon_id"]).items():
+        result.append(
+            (
+                salon_id,
+                {
+                    "event_id": f"{envelope['event_id']}:{salon_id}",
+                    "event_type": MASTER_BUSY_CHANGED,
+                    "occurred_at": envelope["occurred_at"],
+                    "salon_id": salon_id,
+                    "payload": {
+                        "master_ids": sorted(master_ids),
+                        "dates": dates,
+                        "source_salon_id": envelope["salon_id"],
+                    },
+                },
+            )
+        )
+    return result
+
+
 @celery.task
 def notify_web(envelope: dict[str, Any]) -> None:
     if not _first_delivery(envelope["event_id"], "web"):
@@ -328,3 +394,9 @@ def notify_web(envelope: dict[str, Any]) -> None:
     channel = f"salon:{envelope['salon_id']}:events"
     with contextlib.suppress(redis_sync.RedisError):
         db.redis_client.publish(channel, json.dumps(envelope, ensure_ascii=False))
+    # Журналы других филиалов мастера перечитывают блоки занятости
+    for salon_id, extra in _busy_changed_envelopes(envelope):
+        with contextlib.suppress(redis_sync.RedisError):
+            db.redis_client.publish(
+                f"salon:{salon_id}:events", json.dumps(extra, ensure_ascii=False)
+            )

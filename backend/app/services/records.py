@@ -37,6 +37,7 @@ from app.models.shard import (
 )
 from app.notifications.outbox import RECORD_CREATED, RECORD_UPDATED, add_outbox_event
 from app.services.audit import write_audit
+from app.services.network import BranchUnavailable, ForeignRecord, Network, NetworkLock
 from app.timeutils import SALON_TZ, to_local
 
 
@@ -58,6 +59,71 @@ class ClientInactive(RecordError):
 
 class SlotTaken(RecordError):
     """Слот занят — только для публичной записи; админка не блокируется."""
+
+
+class CrossBranchConflict(RecordError):
+    """Время пересекается (с учётом дороги) с записями мастера в другом филиале.
+
+    Админка может сохранить с явным подтверждением (confirm_cross_branch).
+    """
+
+    def __init__(self, conflicts: list[ForeignRecord]) -> None:
+        super().__init__("Майстер зайнятий в іншій філії")
+        self.conflicts = conflicts
+
+
+class CrossBranchUnavailable(RecordError):
+    """Филиал мастера недоступен — занятость в нём проверить нельзя."""
+
+    def __init__(self, salon_id: uuid.UUID) -> None:
+        super().__init__("Не вдалося перевірити зайнятість майстра в іншій філії")
+        self.salon_id = salon_id
+
+
+def conflict_details(conflicts: list[ForeignRecord]) -> list[dict[str, Any]]:
+    """Конфликты для ответа API и журнала изменений."""
+    return [
+        {
+            "salonId": str(c.salon_id),
+            "salonLabel": c.salon_label,
+            "recordId": str(c.record_id),
+            "startAt": c.start_at.isoformat(),
+            "endAt": c.end_at.isoformat(),
+            "travelMinutes": 0 if c.travel_waived else int(c.travel.total_seconds() // 60),
+        }
+        for c in conflicts
+    ]
+
+
+async def check_network(
+    network: Network,
+    lock: NetworkLock,
+    master_id: uuid.UUID,
+    start_at: datetime,
+    end_at: datetime,
+    *,
+    waived: bool = False,
+    confirmed: bool = False,
+    public: bool = False,
+) -> list[ForeignRecord]:
+    """Сетевой лок мастера + проверка записей в других филиалах.
+
+    public (сайт, бот) — любой конфликт: SlotTaken, недоступный филиал — пробрасывается.
+    Админка: конфликт без confirmed — CrossBranchConflict; с confirmed — возвращается
+    список «перекрытых» конфликтов (для журнала изменений).
+    """
+    await lock.lock(master_id)
+    try:
+        conflicts = await network.conflicts(master_id, start_at, end_at, waived=waived)
+    except BranchUnavailable as exc:
+        if public or not confirmed:
+            raise CrossBranchUnavailable(exc.salon_id) from exc
+        return []
+    if conflicts and public:
+        raise SlotTaken()
+    if conflicts and not confirmed:
+        raise CrossBranchConflict(conflicts)
+    return conflicts
 
 
 class InvalidEnd(RecordError):
@@ -117,6 +183,9 @@ class NewRecord(BaseModel):
     visitor_name: str | None = None
     visitor_phone: str | None = None
     reminder_enabled: bool = True
+    # «Скоротити дорогу» и «записати попри зайнятість в іншій філії» (админка)
+    travel_waived: bool = False
+    confirm_cross_branch: bool = False
     created_by: uuid.UUID | None = None
     created_by_name: str | None = None
 
@@ -295,7 +364,14 @@ async def create_record(
     data: NewRecord,
     source: RecordSource,
     check_slot: bool = False,
+    network: Network | None = None,
+    network_lock: NetworkLock | None = None,
 ) -> Record:
+    """check_slot — публичная запись: занятый слот (и в другом филиале) — SlotTaken.
+
+    network + network_lock — проверять записи мастера в других филиалах под сетевым
+    локом; без них (служебные вызовы) проверка не выполняется.
+    """
     # Cross-DB валидация: ссылки на Master DB проверяются до записи в шард.
     # Атомарности между базами нет — её заменяет политика soft-delete в Master DB.
     master = (
@@ -312,6 +388,18 @@ async def create_record(
         end_at = data.end_at
     if master is not None:
         await ensure_master_not_on_leave(tenant_session, master.id, data.start_at)
+    overridden: list[ForeignRecord] = []
+    if master is not None and network is not None and network_lock is not None:
+        overridden = await check_network(
+            network,
+            network_lock,
+            master.id,
+            data.start_at,
+            end_at,
+            waived=data.travel_waived,
+            confirmed=data.confirm_cross_branch,
+            public=check_slot,
+        )
     if check_slot and master is not None:
         await lock_master(tenant_session, master.id)
         if not await is_slot_free(tenant_session, master.id, data.start_at, end_at):
@@ -331,6 +419,7 @@ async def create_record(
         visitor_phone=data.visitor_phone,
         comment=data.comment,
         reminder_enabled=data.reminder_enabled,
+        travel_waived=data.travel_waived,
         created_by=data.created_by,
         created_by_name=data.created_by_name,
     )
@@ -353,5 +442,8 @@ async def create_record(
         action=AuditAction.CREATED,
         author_id=data.created_by,
         author_name=data.created_by_name,
+        details={"crossBranchOverride": [None, conflict_details(overridden)]}
+        if overridden
+        else None,
     )
     return record

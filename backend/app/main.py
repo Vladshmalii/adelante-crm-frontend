@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     registry = EngineRegistry(settings, redis, master_sessionmaker)
 
     app.state.settings = settings
+    app.state.master_engine = master_engine
     app.state.master_sessionmaker = master_sessionmaker
     app.state.redis = redis
     app.state.engine_registry = registry

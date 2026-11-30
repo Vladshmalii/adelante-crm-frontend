@@ -92,11 +92,27 @@ def test_salons_list(w: World) -> None:
 
     api = w.s.api
     pub = {"prefix": "/api/booking"}
-    assert {"slug": w.s.slug, "name": f"Салон {w.s.slug}"} in api.get("/salons", **pub)
+
+    def names() -> dict[str, str]:
+        return {x["slug"]: x["name"] for x in api.get("/salons", **pub)}
+
+    assert names()[w.s.slug] == f"Салон {w.s.slug}"
 
     # Переименование в настройках сбрасывает кэш списка
     api.patch("/settings/salon", token=w.s.su, salon=w.s.id, json={"name": "Альфа"})
-    assert {"slug": w.s.slug, "name": "Альфа"} in api.get("/salons", **pub)
+    assert names()[w.s.slug] == "Альфа"
+
+    # Контакты и график — из настроек салона, кэш сбрасывается при их изменении
+    api.patch(
+        "/settings/salon",
+        token=w.s.su,
+        salon=w.s.id,
+        json={"address": "вул. Тестова, 1", "phone": "+380671112233", "shortLabel": "центр"},
+    )
+    card = {x["slug"]: x for x in api.get("/salons", **pub)}[w.s.slug]
+    assert card["address"] == "вул. Тестова, 1" and card["short_label"] == "центр"
+    assert card["phone"] == "+380671112233"
+    assert card["schedule"]["monday"]["is_work_day"] is True
 
     # Приостановленный салон пропадает из списка (salonctl сбрасывает кэш)
     cli.salon_suspend(w.s.slug)

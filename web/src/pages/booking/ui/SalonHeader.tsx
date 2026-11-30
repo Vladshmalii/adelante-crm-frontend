@@ -6,10 +6,12 @@ import {
   InstagramOutlined,
   PhoneOutlined,
 } from '@ant-design/icons';
-import { Collapse, Space, Typography } from 'antd';
+import { Flex, Popover, Tag, theme, Typography } from 'antd';
 
 import type { Schema } from '@/shared/api';
 import { formatPhone } from '@/shared/lib';
+
+import { todayHours } from '../model/booking';
 
 type Salon = Schema<'app__api__booking__router__SalonOut'>;
 
@@ -28,86 +30,75 @@ const instagramUrl = (value: string) =>
   /^https?:\/\//.test(value) ? value : `https://instagram.com/${value.replace(/^@/, '')}`;
 const webUrl = (value: string) => (/^https?:\/\//.test(value) ? value : `https://${value}`);
 
-/** Шапка сайта записи: салон, адрес, телефон, соцсети и часы работы. */
+/** Шапка салона на странице записи: название, адрес, телефон, часы сегодня и соцсети. */
 export function SalonHeader({ salon }: { salon: Salon }) {
+  const { token } = theme.useToken();
   const address = [salon.city, salon.address].filter(Boolean).join(', ');
+  const hours = todayHours(salon.schedule);
+  const small = { fontSize: token.fontSizeSM };
   return (
-    <div style={{ textAlign: 'center', marginBottom: 8 }}>
-      <Typography.Title level={2} style={{ margin: 0 }}>
-        {salon.name}
-      </Typography.Title>
-      <Typography.Text type="secondary">
-        Онлайн запис — оберіть послугу та зручний час
-      </Typography.Text>
-      <Space wrap size={[16, 4]} style={{ justifyContent: 'center', marginTop: 12 }}>
+    <div style={{ marginBottom: 12 }}>
+      <Flex align="center" gap={8} wrap>
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          {salon.name}
+        </Typography.Title>
+        {salon.short_label && <Tag style={{ marginInlineEnd: 0 }}>{salon.short_label}</Tag>}
+      </Flex>
+      <Flex wrap gap="2px 16px" style={{ marginTop: 6 }}>
         {address && (
-          <Typography.Text>
+          <Typography.Text type="secondary" style={small}>
             <EnvironmentOutlined /> {address}
           </Typography.Text>
         )}
         {salon.phone && (
-          <Typography.Link href={`tel:${salon.phone}`}>
+          <Typography.Link href={`tel:${salon.phone}`} style={small}>
             <PhoneOutlined /> {formatPhone(salon.phone)}
           </Typography.Link>
         )}
         {salon.instagram && (
-          <Typography.Link href={instagramUrl(salon.instagram)} target="_blank">
+          <Typography.Link href={instagramUrl(salon.instagram)} target="_blank" style={small}>
             <InstagramOutlined /> Instagram
           </Typography.Link>
         )}
         {salon.facebook && (
-          <Typography.Link href={webUrl(salon.facebook)} target="_blank">
+          <Typography.Link href={webUrl(salon.facebook)} target="_blank" style={small}>
             <FacebookOutlined /> Facebook
           </Typography.Link>
         )}
         {salon.website && (
-          <Typography.Link href={webUrl(salon.website)} target="_blank">
+          <Typography.Link href={webUrl(salon.website)} target="_blank" style={small}>
             <GlobalOutlined /> Сайт
           </Typography.Link>
         )}
-      </Space>
-      {salon.schedule && (
-        <Collapse
-          ghost
-          size="small"
-          style={{ maxWidth: 360, margin: '4px auto 0' }}
-          items={[
-            {
-              key: 'hours',
-              label: (
-                <span>
-                  <ClockCircleOutlined /> Графік роботи
-                </span>
-              ),
-              children: (
-                <div style={{ textAlign: 'left' }}>
-                  {DAYS.map(([key, label]) => {
-                    const day = salon.schedule?.[key];
-                    return (
-                      <div
-                        key={key}
-                        style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}
-                      >
-                        <Typography.Text type="secondary">{label}</Typography.Text>
-                        <Typography.Text>
-                          {day?.is_work_day && day.start && day.end
-                            ? `${day.start.slice(0, 5)}–${day.end.slice(0, 5)}`
-                            : 'Вихідний'}
-                        </Typography.Text>
-                      </div>
-                    );
-                  })}
-                </div>
-              ),
-            },
-          ]}
-        />
-      )}
-      {salon.description && (
-        <Typography.Paragraph type="secondary" style={{ maxWidth: 560, margin: '8px auto 0' }}>
-          {salon.description}
-        </Typography.Paragraph>
-      )}
+        {salon.schedule && (
+          <Popover
+            trigger="click"
+            placement="bottomLeft"
+            title="Графік роботи"
+            content={
+              <div style={{ minWidth: 200 }}>
+                {DAYS.map(([key, label]) => {
+                  const day = salon.schedule?.[key];
+                  return (
+                    <Flex key={key} justify="space-between" gap={16}>
+                      <Typography.Text type="secondary">{label}</Typography.Text>
+                      <Typography.Text>
+                        {day?.is_work_day && day.start && day.end
+                          ? `${day.start.slice(0, 5)}–${day.end.slice(0, 5)}`
+                          : 'Вихідний'}
+                      </Typography.Text>
+                    </Flex>
+                  );
+                })}
+              </div>
+            }
+          >
+            <Typography.Link style={small}>
+              <ClockCircleOutlined /> {hours ?? 'Графік роботи'}
+            </Typography.Link>
+          </Popover>
+        )}
+      </Flex>
     </div>
   );
 }

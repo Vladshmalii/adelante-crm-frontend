@@ -86,3 +86,25 @@ export function conflictRecords(error: unknown): ConflictRecord[] {
   const records = error.details?.records;
   return Array.isArray(records) ? (records as ConflictRecord[]) : [];
 }
+
+/** Запись мастера в другом филиале, с которой пересекается время (409 `cross_branch_conflict`). */
+export interface CrossBranchConflict {
+  salonId: string;
+  /** «місто» / «район» — короткая подпись филиала. */
+  salonLabel: string;
+  recordId: string;
+  startAt: string;
+  endAt: string;
+  /** Запас на дорогу до и после записи (0 — «скоротити дорогу»). */
+  travelMinutes: number;
+}
+
+/**
+ * Конфликты с другими филиалами из ответа 409; `null` — ошибка другого рода. Админка может
+ * сохранить запись повторным запросом с `confirmCrossBranch: true`.
+ */
+export function crossBranchConflicts(error: unknown): CrossBranchConflict[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'cross_branch_conflict') return null;
+  const conflicts = error.details?.conflicts;
+  return Array.isArray(conflicts) ? (conflicts as CrossBranchConflict[]) : [];
+}

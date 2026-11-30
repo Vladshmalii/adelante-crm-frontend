@@ -12,7 +12,10 @@
 """
 
 import contextlib
+import logging
 import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated
@@ -24,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models.master import Master, Salon, master_salons
+from app.models.master import Master, Salon, SalonStatus, master_salons
 from app.models.shard import (
     Record,
     RecordSource,
@@ -40,9 +43,18 @@ from app.notifications.outbox import REVIEW_CREATED, add_outbox_event
 from app.services import records as records_service
 from app.services import salon_settings
 from app.services import slots as slots_service
+from app.services.network import (
+    BRANCH_ERRORS,
+    Network,
+    linked_services,
+    master_branches,
+    network_from_request,
+)
 from app.services.text import uk_sort_key
-from app.tenancy.deps import MasterSession, SalonIdBySlug, TenantSessionBySlug
+from app.tenancy.deps import MasterSession, NetworkLockDep, SalonIdBySlug, TenantSessionBySlug
 from app.timeutils import SALON_TZ_NAME, LocalDatetime, now_local, to_local
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/booking/{salon_slug}", tags=["booking"])
 
@@ -66,6 +78,8 @@ class SalonOut(BaseModel):
     name: str
     slug: str
     timezone: str
+    # «місто» / «район» — короткая подпись филиала
+    short_label: str | None = None
     city: str | None = None
     address: str | None = None
     phone: str | None = None
@@ -261,6 +275,7 @@ class SlotOut(BaseModel):
 
 @router.get("/slots", response_model=list[SlotOut])
 async def list_slots(
+    request: Request,
     salon_id: SalonIdBySlug,
     master_session: MasterSession,
     tenant_session: TenantSessionBySlug,
@@ -273,6 +288,7 @@ async def list_slots(
     if not first <= day <= last:
         return []
     masters = await _masters_for(master_session, tenant_session, salon_id, service_id, master_id)
+    network = network_from_request(request, master_session, salon_id)
 
     by_time: dict[datetime, SlotOut] = {}
     for master in masters:
@@ -282,6 +298,7 @@ async def list_slots(
             day=day,
             duration=timedelta(minutes=service.duration_minutes),
             not_before=datetime.now(UTC),
+            network=network,
         ):
             item = by_time.setdefault(
                 slot.start_at, SlotOut(start_at=slot.start_at, label=slot.label, master_ids=[])
@@ -297,6 +314,7 @@ class AvailabilityOut(BaseModel):
 
 @router.get("/availability", response_model=AvailabilityOut)
 async def availability(
+    request: Request,
     salon_id: SalonIdBySlug,
     master_session: MasterSession,
     tenant_session: TenantSessionBySlug,
@@ -316,6 +334,7 @@ async def availability(
         return AvailabilityOut(dates=[])
 
     masters = await _masters_for(master_session, tenant_session, salon_id, service_id, master_id)
+    network = network_from_request(request, master_session, salon_id)
     days: set[date] = set()
     for master in masters:
         days |= await slots_service.free_days(
@@ -325,6 +344,7 @@ async def availability(
             last_day=last,
             duration=timedelta(minutes=service.duration_minutes),
             not_before=datetime.now(UTC),
+            network=network,
         )
     return AvailabilityOut(dates=sorted(days))
 
@@ -385,6 +405,7 @@ async def create_booking(
     salon_slug: str,
     body: BookingCreate,
     salon_id: SalonIdBySlug,
+    network_lock: NetworkLockDep,
     tenant_session: TenantSessionBySlug,
     request: Request,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
@@ -449,6 +470,8 @@ async def create_booking(
                         ),
                         source=RecordSource.BOOKING,
                         check_slot=True,
+                        network=network_from_request(request, master_session, salon_id),
+                        network_lock=network_lock,
                     )
                     break
                 except records_service.SlotTaken:
@@ -468,6 +491,13 @@ async def create_booking(
         except records_service.ClientInactive:
             await master_session.rollback()
             raise HTTPException(422, "Онлайн-запис для цього клієнта недоступний")
+        except records_service.CrossBranchUnavailable:
+            # Не проверить занятость мастера в другом филиале — лучше не записать
+            await master_session.rollback()
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Запис тимчасово недоступний, спробуйте пізніше",
+            )
         except Exception:
             await master_session.rollback()
             raise
@@ -574,3 +604,219 @@ async def create_review(
         },
     )
     return ReviewCreatedOut(review_id=review.id)
+
+
+# --- Мастер в нескольких филиалах -----------------------------------------------------
+# Клиент выбрал филиал, услугу и мастера. Если мастер работает и в другом филиале,
+# где есть связанная услуга (service_links), — показать свободное время и там
+# (docs/multi-branch-masters.md). Запись — обычный POST /records выбранного филиала.
+
+
+class NetworkSalonOut(BaseModel):
+    slug: str
+    name: str
+    short_label: str | None
+    address: str | None
+
+
+class NetworkSlotsOut(BaseModel):
+    salon: NetworkSalonOut
+    # Текущий филиал (из адреса страницы)
+    current: bool
+    # Услуга и цена того филиала
+    service_id: uuid.UUID
+    service_name: str
+    price: Decimal
+    duration_minutes: int
+    slots: list[SlotOut]
+
+
+class NetworkAvailabilityOut(BaseModel):
+    salon_slug: str
+    current: bool
+    dates: list[date]
+
+
+@dataclass
+class _Option:
+    salon_id: uuid.UUID
+    salon: NetworkSalonOut
+    current: bool
+    service: Service
+
+
+async def _network_options(
+    request: Request,
+    master_session: AsyncSession,
+    tenant_session: AsyncSession,
+    salon_id: uuid.UUID,
+    service: Service,
+    master_id: uuid.UUID,
+) -> list[tuple[_Option, AsyncSession | None]]:
+    """Текущий филиал + другие филиалы мастера со связанной услугой, которую он делает."""
+    await _masters_for(master_session, tenant_session, salon_id, service.id, master_id)
+    registry = request.app.state.engine_registry
+    salons = {
+        s.id: s
+        for s in await master_session.scalars(
+            select(Salon).where(Salon.status == SalonStatus.ACTIVE)
+        )
+    }
+
+    async def describe(session: AsyncSession, sid: uuid.UUID) -> NetworkSalonOut:
+        info = await salon_settings.load_info(session)
+        return NetworkSalonOut(
+            slug=salons[sid].slug,
+            name=salons[sid].name,
+            short_label=info.short_label,
+            address=info.address,
+        )
+
+    result: list[tuple[_Option, AsyncSession | None]] = [
+        (
+            _Option(
+                salon_id=salon_id,
+                salon=await describe(tenant_session, salon_id),
+                current=True,
+                service=service,
+            ),
+            tenant_session,
+        )
+    ]
+    branches = {b.salon_id for b in await master_branches(master_session, master_id)}
+    for link in await linked_services(master_session, service.id):
+        if link.salon_id not in branches or link.salon_id not in salons:
+            continue
+        try:
+            factory = await registry.get_sessionmaker(link.salon_id)
+            async with factory() as session:
+                other = await session.get(Service, link.service_id)
+                if other is None or other.status != ServiceStatus.ACTIVE:
+                    continue
+                capable = await _capable_masters(master_session, session, link.salon_id, other.id)
+                if master_id not in {m.id for m in capable}:
+                    continue
+                result.append(
+                    (
+                        _Option(
+                            salon_id=link.salon_id,
+                            salon=await describe(session, link.salon_id),
+                            current=False,
+                            service=other,
+                        ),
+                        None,
+                    )
+                )
+        except BRANCH_ERRORS:
+            logger.warning("Філія %s недоступна", link.salon_id, exc_info=True)
+    return result
+
+
+async def _in_branch_session(
+    request: Request, option: _Option, session: AsyncSession | None
+) -> AsyncIterator[AsyncSession]:
+    if session is not None:
+        yield session
+        return
+    factory = await request.app.state.engine_registry.get_sessionmaker(option.salon_id)
+    async with factory() as own:
+        yield own
+
+
+@router.get("/network-slots", response_model=list[NetworkSlotsOut])
+async def network_slots(
+    request: Request,
+    salon_id: SalonIdBySlug,
+    master_session: MasterSession,
+    tenant_session: TenantSessionBySlug,
+    service_id: uuid.UUID,
+    master_id: uuid.UUID,
+    day: Annotated[date, Query(alias="date")],
+) -> list[NetworkSlotsOut]:
+    """Свободное время мастера на дату в этом и других его филиалах (со связанной услугой)."""
+    service = await _get_service(tenant_session, service_id)
+    first, last = _booking_window()
+    options = await _network_options(
+        request, master_session, tenant_session, salon_id, service, master_id
+    )
+    result = []
+    for option, session in options:
+        slots: list[SlotOut] = []
+        if first <= day <= last:
+            async for branch_session in _in_branch_session(request, option, session):
+                found = await slots_service.free_slots(
+                    branch_session,
+                    master_id=master_id,
+                    day=day,
+                    duration=timedelta(minutes=option.service.duration_minutes),
+                    not_before=datetime.now(UTC),
+                    network=Network(
+                        registry=request.app.state.engine_registry,
+                        master_session=master_session,
+                        salon_id=option.salon_id,
+                    ),
+                )
+                slots = [
+                    SlotOut(start_at=s.start_at, label=s.label, master_ids=[master_id])
+                    for s in found
+                ]
+        result.append(
+            NetworkSlotsOut(
+                salon=option.salon,
+                current=option.current,
+                service_id=option.service.id,
+                service_name=option.service.name,
+                price=option.service.price,
+                duration_minutes=option.service.duration_minutes,
+                slots=slots,
+            )
+        )
+    return result
+
+
+@router.get("/network-availability", response_model=list[NetworkAvailabilityOut])
+async def network_availability(
+    request: Request,
+    salon_id: SalonIdBySlug,
+    master_session: MasterSession,
+    tenant_session: TenantSessionBySlug,
+    service_id: uuid.UUID,
+    master_id: uuid.UUID,
+    month: Annotated[str, Query(pattern=r"^\d{4}-\d{2}$", description="YYYY-MM")],
+) -> list[NetworkAvailabilityOut]:
+    """Дни со свободным временем мастера по филиалам (календарь «будь-яка філія»)."""
+    service = await _get_service(tenant_session, service_id)
+    year, mon = map(int, month.split("-"))
+    if not 1 <= mon <= 12:
+        raise HTTPException(422, "Невірний місяць")
+    month_start = date(year, mon, 1)
+    month_end = (month_start + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+    window_first, window_last = _booking_window()
+    first, last = max(month_start, window_first), min(month_end, window_last)
+    options = await _network_options(
+        request, master_session, tenant_session, salon_id, service, master_id
+    )
+    result = []
+    for option, session in options:
+        days: set[date] = set()
+        if first <= last:
+            async for branch_session in _in_branch_session(request, option, session):
+                days = await slots_service.free_days(
+                    branch_session,
+                    master_id=master_id,
+                    first_day=first,
+                    last_day=last,
+                    duration=timedelta(minutes=option.service.duration_minutes),
+                    not_before=datetime.now(UTC),
+                    network=Network(
+                        registry=request.app.state.engine_registry,
+                        master_session=master_session,
+                        salon_id=option.salon_id,
+                    ),
+                )
+        result.append(
+            NetworkAvailabilityOut(
+                salon_slug=option.salon.slug, current=option.current, dates=sorted(days)
+            )
+        )
+    return result

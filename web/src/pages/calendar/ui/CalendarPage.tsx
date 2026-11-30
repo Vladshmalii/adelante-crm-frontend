@@ -7,6 +7,7 @@ import {
   DatePicker,
   Flex,
   Segmented,
+  Select,
   Space,
   Spin,
   Tag,
@@ -24,6 +25,7 @@ import { useUpdateRecord } from '../api/calendar.mutations';
 import {
   calendarRecordsQueryOptions,
   dailySummaryQueryOptions,
+  networkBlocksQueryOptions,
   scheduleQueryOptions,
 } from '../api/calendar.queries';
 import { buildColumns, type Column, isMovable, isWorking } from '../model/columns';
@@ -44,10 +46,12 @@ import {
 } from '../model/time';
 import { CompleteVisitModal } from './CompleteVisitModal';
 import { DayGrid, type MoveTarget } from './DayGrid';
+import { MasterBranchesView } from './MasterBranchesView';
 import { MonthView } from './MonthView';
 import { PaymentModal } from './PaymentModal';
 import { RecordDetailsDrawer } from './RecordDetailsDrawer';
 import { RecordFormDrawer, type RecordFormState } from './RecordFormDrawer';
+import { CROSS_BRANCH_DECLINED, useCrossBranchConfirm } from './use-cross-branch';
 import { WeekGrid } from './WeekGrid';
 
 type RecordItem = Schema<'RecordOut'>;
@@ -58,6 +62,7 @@ const VIEW_OPTIONS: { value: CalendarView; label: string }[] = [
   { value: 'day', label: 'День' },
   { value: 'week', label: 'Тиждень' },
   { value: 'month', label: 'Місяць' },
+  { value: 'branches', label: 'Майстер у філіях' },
 ];
 
 /**
@@ -71,6 +76,7 @@ export function CalendarPage() {
   const { viewer, can } = useViewer();
   const { token } = theme.useToken();
   const update = useUpdateRecord();
+  const crossBranch = useCrossBranchConfirm();
 
   const date = search.date ?? todayInSalon();
   const [from, to] = viewRange(search.view, date);
@@ -80,7 +86,12 @@ export function CalendarPage() {
   const schedule = useQuery(scheduleQueryOptions(from, to));
   const records = useQuery({
     ...calendarRecordsQueryOptions(from, to),
-    enabled: search.view !== 'month',
+    enabled: search.view !== 'month' && search.view !== 'branches',
+  });
+  // Занятость мастеров в других филиалах; ошибка не мешает работать с сеткой.
+  const blocks = useQuery({
+    ...networkBlocksQueryOptions(from, to),
+    enabled: search.view === 'day' || search.view === 'week',
   });
   const summary = useQuery({
     ...dailySummaryQueryOptions(from, to),
@@ -137,21 +148,23 @@ export function CalendarPage() {
       okText: 'Зберегти',
       cancelText: 'Скасувати',
       onOk: () =>
-        update
-          .mutateAsync({
+        crossBranch((confirmCrossBranch) =>
+          update.mutateAsync({
             id: record.id,
             body: {
               ...(startChanged ? { startAt: toIso(day, next.start) } : {}),
               endAt: toIso(day, next.end),
+              confirmCrossBranch,
             },
-          })
-          .then(
-            (saved) => {
-              void message.success('Час запису змінено');
-              if (saved.outsideShift) void message.warning('Запис поза зміною майстра');
-            },
-            (e: unknown) => void message.error(errorMessage(e)),
-          ),
+          }),
+        ).then(
+          (saved) => {
+            if (saved === CROSS_BRANCH_DECLINED) return;
+            void message.success('Час запису змінено');
+            if (saved.outsideShift) void message.warning('Запис поза зміною майстра');
+          },
+          (e: unknown) => void message.error(errorMessage(e)),
+        ),
     });
   };
 
@@ -180,27 +193,36 @@ export function CalendarPage() {
       okText: 'Перенести',
       cancelText: 'Скасувати',
       onOk: () =>
-        update
-          .mutateAsync({
+        crossBranch((confirmCrossBranch) =>
+          update.mutateAsync({
             id: record.id,
             body: {
               startAt: toIso(target.date, target.minutes),
               ...(masterChanged ? { masterId: target.masterId } : {}),
+              confirmCrossBranch,
             },
-          })
-          .then(
-            (saved) => {
-              void message.success('Запис перенесено');
-              if (saved.outsideShift) void message.warning('Запис поза зміною майстра');
-            },
-            (e: unknown) => void message.error(errorMessage(e)),
-          ),
+          }),
+        ).then(
+          (saved) => {
+            if (saved === CROSS_BRANCH_DECLINED) return;
+            void message.success('Запис перенесено');
+            if (saved.outsideShift) void message.warning('Запис поза зміною майстра');
+          },
+          (e: unknown) => void message.error(errorMessage(e)),
+        ),
     });
   };
 
   const title = dateTitle(date);
   const loading =
-    schedule.isPending || (search.view === 'month' ? summary.isPending : records.isPending);
+    schedule.isPending ||
+    (search.view === 'month'
+      ? summary.isPending
+      : search.view === 'branches'
+        ? false
+        : records.isPending);
+  // Мастер в режиме «Майстер у філіях» видит себя; администратор выбирает.
+  const branchesMaster = viewer.isMaster ? viewer.id : search.masterId;
   const error = schedule.error ?? records.error ?? summary.error;
 
   return (
@@ -273,7 +295,7 @@ export function CalendarPage() {
 
       {/* Фильтры: группа мастеров, шаг сетки, чипы мастеров (мастеру — только шаг) */}
       <Flex wrap gap={12} align="center" style={{ marginBottom: 12 }}>
-        {can.records.manageAll && search.view !== 'month' && (
+        {can.records.manageAll && search.view !== 'month' && search.view !== 'branches' && (
           <Segmented<CalendarSearch['staff']>
             value={search.staff}
             onChange={(staff) => {
@@ -286,6 +308,19 @@ export function CalendarPage() {
                 label: `${search.view === 'day' ? 'Сьогодні' : 'Цього тижня'} (${workingCount})`,
               },
             ]}
+          />
+        )}
+        {search.view === 'branches' && !viewer.isMaster && (
+          <Select
+            aria-label="Майстер"
+            placeholder="Оберіть майстра"
+            showSearch={{ optionFilterProp: 'label' }}
+            style={{ minWidth: 240 }}
+            value={search.masterId}
+            options={masterList.map((m) => ({ value: m.id, label: m.name }))}
+            onChange={(masterId) => {
+              setSearch({ masterId });
+            }}
           />
         )}
         {search.view === 'day' && (
@@ -301,51 +336,56 @@ export function CalendarPage() {
             />
           </Space>
         )}
-        {can.records.manageAll && search.view !== 'month' && allMasters.length > 0 && (
-          <Flex wrap gap={4} align="center" style={{ flex: 1, minWidth: 0 }}>
-            {allMasters.map((m) => (
-              <Tag.CheckableTag
-                key={m.masterId}
-                checked={!hide.includes(m.masterId)}
-                onChange={(checked) => {
-                  setSearch({
-                    hide: checked ? hide.filter((id) => id !== m.masterId) : [...hide, m.masterId],
-                  });
+        {can.records.manageAll &&
+          search.view !== 'month' &&
+          search.view !== 'branches' &&
+          allMasters.length > 0 && (
+            <Flex wrap gap={4} align="center" style={{ flex: 1, minWidth: 0 }}>
+              {allMasters.map((m) => (
+                <Tag.CheckableTag
+                  key={m.masterId}
+                  checked={!hide.includes(m.masterId)}
+                  onChange={(checked) => {
+                    setSearch({
+                      hide: checked
+                        ? hide.filter((id) => id !== m.masterId)
+                        : [...hide, m.masterId],
+                    });
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      marginRight: 4,
+                      background: m.color ?? token.colorTextQuaternary,
+                    }}
+                  />
+                  {m.name}
+                </Tag.CheckableTag>
+              ))}
+              <Button
+                size="small"
+                type="link"
+                onClick={() => {
+                  setSearch({ hide: undefined });
                 }}
               >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    marginRight: 4,
-                    background: m.color ?? token.colorTextQuaternary,
-                  }}
-                />
-                {m.name}
-              </Tag.CheckableTag>
-            ))}
-            <Button
-              size="small"
-              type="link"
-              onClick={() => {
-                setSearch({ hide: undefined });
-              }}
-            >
-              Усіх
-            </Button>
-            <Button
-              size="small"
-              type="link"
-              onClick={() => {
-                setSearch({ hide: allMasters.map((m) => m.masterId) });
-              }}
-            >
-              Очистити
-            </Button>
-          </Flex>
-        )}
+                Усіх
+              </Button>
+              <Button
+                size="small"
+                type="link"
+                onClick={() => {
+                  setSearch({ hide: allMasters.map((m) => m.masterId) });
+                }}
+              >
+                Очистити
+              </Button>
+            </Flex>
+          )}
       </Flex>
 
       <QueryErrorAlert
@@ -363,6 +403,7 @@ export function CalendarPage() {
           date={date}
           columns={columns}
           records={records.data ?? []}
+          blocks={blocks.data}
           step={search.step}
           onOpen={openRecord}
           onCreate={(t) => {
@@ -374,11 +415,20 @@ export function CalendarPage() {
           canDrop={canDrop}
           canCreateIn={canCreateIn}
         />
+      ) : search.view === 'branches' ? (
+        <MasterBranchesView
+          masterId={branchesMaster}
+          date={date}
+          onOpen={(recordId) => {
+            setSearch({ recordId });
+          }}
+        />
       ) : search.view === 'week' ? (
         <WeekGrid
           days={days}
           columns={columns}
           records={records.data ?? []}
+          blocks={blocks.data}
           onOpen={openRecord}
           onOpenDay={(d) => {
             setSearch({ view: 'day', date: d });

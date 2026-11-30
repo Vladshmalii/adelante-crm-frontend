@@ -118,6 +118,9 @@ class Record(ShardBase):
     visitor_phone: Mapped[str | None] = mapped_column(String(32))
 
     comment: Mapped[str | None] = mapped_column(String(2000))
+    # «Скоротити дорогу»: время на дорогу между этой записью и записями мастера
+    # в других филиалах не учитывается (docs/multi-branch-masters.md)
+    travel_waived: Mapped[bool] = mapped_column(default=False, server_default="false")
     internal_notes: Mapped[str | None] = mapped_column(String(4000))
 
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)

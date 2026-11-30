@@ -67,6 +67,13 @@ export function SalonInfoTab() {
           label="Назва"
           rules={[{ required: true, whitespace: true, message: 'Вкажіть назву салону' }]}
         />
+        <ProFormText
+          name="shortLabel"
+          label="Коротка назва філії"
+          placeholder="напр. «місто» або «район»"
+          tooltip="Підпис записів цієї філії в Розкладі інших філій (майстер працює в кількох)"
+          fieldProps={{ maxLength: 32 }}
+        />
         <ProFormText name="legalName" label="Юридична назва" />
         <ProFormText name="city" label="Місто" />
         <ProFormText name="address" label="Адреса" />

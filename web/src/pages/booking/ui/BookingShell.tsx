@@ -1,64 +1,135 @@
 import { CheckOutlined } from '@ant-design/icons';
-import { ConfigProvider, type ThemeConfig, Typography } from 'antd';
-import type { CSSProperties, ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import {
+  App as AntApp,
+  ConfigProvider,
+  Grid,
+  Progress,
+  Steps,
+  theme,
+  type ThemeConfig,
+  Typography,
+} from 'antd';
+import { type CSSProperties, type ReactNode, useEffect, useMemo } from 'react';
 
-import { getTheme, lightPalette, logoFor, withAlpha } from '@/shared/theme';
+import type { ThemeMode } from '@/shared/preferences';
+import { getTheme, logoFor } from '@/shared/theme';
 
-/**
- * Вид сайта записи — как в старом UI и в палитре светлой темы (`shared/theme`): клиенту всегда
- * светлая тема, независимо от темы админки.
- */
-const c = lightPalette;
+import { BookingThemeContext, useBookingTheme, useSystemTheme } from './booking-theme';
 
-const bookingTheme: ThemeConfig = {
-  ...getTheme('light'),
-  token: { ...getTheme('light').token, borderRadius: 12, fontSize: 15 },
-};
+/** Фон страницы и `color-scheme` под тему сайта записи (их задаёт браузер, не antd). */
+function PageColors({ mode }: { mode: ThemeMode }) {
+  const { token } = theme.useToken();
+  useEffect(() => {
+    const root = document.documentElement;
+    const before = {
+      scheme: root.style.colorScheme,
+      rootBg: root.style.backgroundColor,
+      bodyBg: document.body.style.backgroundColor,
+      color: document.body.style.color,
+    };
+    root.style.colorScheme = mode;
+    root.style.backgroundColor = token.colorBgLayout;
+    document.body.style.backgroundColor = token.colorBgLayout;
+    document.body.style.color = token.colorText;
+    return () => {
+      root.style.colorScheme = before.scheme;
+      root.style.backgroundColor = before.rootBg;
+      document.body.style.backgroundColor = before.bodyBg;
+      document.body.style.color = before.color;
+    };
+  }, [mode, token.colorBgLayout, token.colorText]);
+  return null;
+}
 
-export function BookingShell({ children }: { children: ReactNode }) {
+/** Шапка как в CRM: логотип и название сети слева, «Усі салони» справа. */
+function TopBar({ back }: { back?: boolean }) {
+  const { token } = theme.useToken();
+  const mode = useBookingTheme();
   return (
-    <ConfigProvider theme={bookingTheme}>
+    <div
+      style={{
+        position: 'sticky',
+        top: 0,
+        zIndex: 10,
+        background: token.colorBgContainer,
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+      }}
+    >
       <div
         style={{
-          minHeight: '100vh',
-          // from-primary/5 via-background to-accent/5
-          background: `linear-gradient(to bottom right, ${withAlpha(c.primary, 0.05)}, ${c.background}, ${withAlpha(c.accent, 0.05)})`,
-          color: c.text,
+          maxWidth: 760,
+          margin: '0 auto',
+          padding: '0 16px',
+          height: 56,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
         }}
       >
-        <div style={{ maxWidth: 760, margin: '0 auto', padding: '24px 16px 32px' }}>
-          {/* Логотип сети — на всех страницах сайта записи; сайт всегда светлый. */}
-          <img
-            src={logoFor('light')}
-            alt="Adelante"
-            width={72}
-            height={72}
-            style={{ display: 'block', margin: '0 auto 12px' }}
-          />
-          {children}
-          <Typography.Paragraph
-            type="secondary"
-            style={{ textAlign: 'center', fontSize: 13, marginTop: 24 }}
-          >
-            © {new Date().getFullYear()} Adelante CRM
-          </Typography.Paragraph>
-        </div>
+        <Link to="/booking" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <img src={logoFor(mode)} alt="" width={28} height={28} />
+          <Typography.Text strong style={{ fontSize: 16 }}>
+            Adelante
+          </Typography.Text>
+        </Link>
+        {back && (
+          <Link to="/booking" style={{ color: token.colorPrimaryText }}>
+            Усі салони
+          </Link>
+        )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Оболочка сайта записи в стиле CRM: та же тема antd (цвета, кнопки, карточки), светлая или
+ * тёмная по системной теме устройства. Узкая колонка — удобно на телефоне.
+ */
+export function BookingShell({
+  children,
+  backToSalons,
+}: {
+  children: ReactNode;
+  /** Ссылка «Усі салони» в шапке (на странице конкретного салона). */
+  backToSalons?: boolean;
+}) {
+  const mode = useSystemTheme();
+  const config = useMemo<ThemeConfig>(() => getTheme(mode), [mode]);
+  return (
+    <ConfigProvider theme={config}>
+      <BookingThemeContext value={mode}>
+        {/* Сообщения и диалоги — в теме сайта записи, а не админки */}
+        <AntApp>
+          <PageColors mode={mode} />
+          <TopBar back={backToSalons} />
+          <div style={{ maxWidth: 760, margin: '0 auto', padding: '16px 12px 32px' }}>
+            {children}
+            <Typography.Paragraph
+              type="secondary"
+              style={{ textAlign: 'center', fontSize: 12, marginTop: 24, marginBottom: 0 }}
+            >
+              © {new Date().getFullYear()} Adelante CRM
+            </Typography.Paragraph>
+          </div>
+        </AntApp>
+      </BookingThemeContext>
     </ConfigProvider>
   );
 }
 
-/** Белая карточка с тенью — основной контейнер шага. */
+/** Карточка как в CRM: фон контейнера, тонкая рамка, без тяжёлой тени. */
 export function BookingCard({ children, style }: { children: ReactNode; style?: CSSProperties }) {
+  const { token } = theme.useToken();
   return (
     <div
       style={{
-        // bg-card rounded-2xl border border-border shadow-xl
-        background: c.card,
-        borderRadius: 16,
-        border: `1px solid ${c.borderSecondary}`,
-        boxShadow: '0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)',
-        padding: 'clamp(16px, 4vw, 32px)',
+        background: token.colorBgContainer,
+        borderRadius: token.borderRadiusLG,
+        border: `1px solid ${token.colorBorderSecondary}`,
+        padding: 'clamp(16px, 4vw, 24px)',
         ...style,
       }}
     >
@@ -72,67 +143,42 @@ interface StepsBarProps {
   current: number;
 }
 
-/** Круглые индикаторы шагов с линиями между ними; пройденные — с галочкой. */
+/**
+ * Прогресс записи: на широком экране — шаги antd, на телефоне — «Крок 2 з 5 · Майстер» и
+ * тонкая полоска (подписи пяти шагов в ширину телефона не помещаются).
+ */
 export function StepsBar({ steps, current }: StepsBarProps) {
+  const screens = Grid.useBreakpoint();
+  const { token } = theme.useToken();
+  if (!screens.md) {
+    return (
+      <div style={{ margin: '4px 0 12px' }}>
+        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+          Крок {current + 1} з {steps.length} ·{' '}
+          <Typography.Text strong style={{ fontSize: token.fontSizeSM }}>
+            {steps[current]?.label}
+          </Typography.Text>
+        </Typography.Text>
+        <Progress
+          percent={((current + 1) / steps.length) * 100}
+          showInfo={false}
+          size="small"
+          strokeColor={token.colorPrimary}
+          style={{ margin: 0 }}
+        />
+      </div>
+    );
+  }
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', margin: '8px 0 24px' }}>
-      {steps.map((step, i) => {
-        const done = i < current;
-        const active = i === current;
-        return (
-          <div key={step.key} style={{ flex: 1, display: 'flex', alignItems: 'center' }}>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                width: '100%',
-                gap: 6,
-              }}
-            >
-              <div
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: '50%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 18,
-                  transition: 'all .2s',
-                  background: done || active ? c.primary : c.muted,
-                  color: done || active ? '#ffffff' : c.textSecondary,
-                  boxShadow: active ? `0 0 0 4px ${withAlpha(c.primary, 0.2)}` : undefined,
-                }}
-              >
-                {done ? <CheckOutlined /> : step.icon}
-              </div>
-              <span
-                style={{
-                  fontSize: 12,
-                  textAlign: 'center',
-                  color: active ? c.primaryText : c.textSecondary,
-                  fontWeight: active ? 500 : 400,
-                }}
-              >
-                {step.label}
-              </span>
-            </div>
-            {i < steps.length - 1 && (
-              <div
-                style={{
-                  flex: 1,
-                  height: 2,
-                  minWidth: 12,
-                  margin: '0 4px 22px',
-                  background: i < current ? c.primary : c.muted,
-                }}
-              />
-            )}
-          </div>
-        );
-      })}
-    </div>
+    <Steps
+      size="small"
+      current={current}
+      style={{ margin: '8px 0 16px' }}
+      items={steps.map((s, i) => ({
+        title: s.label,
+        icon: i < current ? <CheckOutlined /> : s.icon,
+      }))}
+    />
   );
 }
 
@@ -144,8 +190,9 @@ interface ChoiceCardProps {
   disabled?: boolean;
 }
 
-/** Карточка выбора (услуга, мастер): рамка и галочка у выбранной. */
+/** Карточка выбора (салон, услуга, мастер): рамка основного цвета и галочка у выбранной. */
 export function ChoiceCard({ selected, onClick, children, extra, disabled }: ChoiceCardProps) {
+  const { token } = theme.useToken();
   return (
     <button
       type="button"
@@ -153,17 +200,18 @@ export function ChoiceCard({ selected, onClick, children, extra, disabled }: Cho
       onClick={onClick}
       style={{
         width: '100%',
+        minHeight: 56,
         display: 'flex',
         alignItems: 'center',
         gap: 12,
-        padding: '14px 16px',
+        padding: '12px 14px',
         textAlign: 'left',
         font: 'inherit',
         cursor: disabled ? 'not-allowed' : 'pointer',
-        borderRadius: 12,
-        border: `2px solid ${selected ? c.primary : c.borderSecondary}`,
-        background: selected ? withAlpha(c.primary, 0.05) : c.card,
-        color: c.text,
+        borderRadius: token.borderRadiusLG,
+        border: `1px solid ${selected ? token.colorPrimary : token.colorBorderSecondary}`,
+        background: selected ? token.colorPrimaryBg : token.colorBgContainer,
+        color: token.colorText,
         transition: 'border-color .15s, background .15s',
         opacity: disabled ? 0.5 : 1,
       }}
@@ -173,10 +221,10 @@ export function ChoiceCard({ selected, onClick, children, extra, disabled }: Cho
       {selected && (
         <span
           style={{
-            width: 24,
-            height: 24,
+            width: 22,
+            height: 22,
             borderRadius: '50%',
-            background: c.primary,
+            background: token.colorPrimary,
             color: '#ffffff',
             display: 'flex',
             alignItems: 'center',
@@ -192,15 +240,15 @@ export function ChoiceCard({ selected, onClick, children, extra, disabled }: Cho
   );
 }
 
-/** Заголовок шага: крупно, с подписью. */
+/** Заголовок шага. */
 export function StepTitle({ title, subtitle }: { title: string; subtitle?: ReactNode }) {
   return (
-    <div style={{ marginBottom: 20 }}>
-      <Typography.Title level={4} style={{ margin: 0 }}>
+    <div style={{ marginBottom: 16 }}>
+      <Typography.Title level={5} style={{ margin: 0, fontSize: 18 }}>
         {title}
       </Typography.Title>
       {subtitle && (
-        <Typography.Text type="secondary" style={{ display: 'block', marginTop: 4 }}>
+        <Typography.Text type="secondary" style={{ display: 'block', marginTop: 2 }}>
           {subtitle}
         </Typography.Text>
       )}

@@ -16,6 +16,7 @@ import { ColorInput } from '@/shared/ui';
 import { useCreateService, useUpdateService } from '../api/services.mutations';
 import { serviceCategoriesQueryOptions } from '../api/services.queries';
 import { statusLabels } from '../model/labels';
+import { ServiceLinks } from './ServiceLinks';
 
 type Service = Schema<'app__api__admin__services__ServiceOut'>;
 type FormValues = Schema<'ServiceCreateIn'>;
@@ -120,6 +121,11 @@ export function ServiceFormModal({ open, onOpenChange, service }: ServiceFormMod
       <ProForm.Item name="color" label="Колір">
         <ColorInput />
       </ProForm.Item>
+      {service && (
+        <div style={{ width: '100%', padding: '0 8px' }}>
+          <ServiceLinks serviceId={service.id} />
+        </div>
+      )}
     </ModalForm>
   );
 }

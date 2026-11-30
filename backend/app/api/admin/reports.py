@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.admin.services import CategoryRef
 from app.api.schemas import ApiModel, Envelope
 from app.api.security import AdminUser, SuperUser, require_admin
-from app.models.master import Salon, SalonStatus
+from app.models.master import Master, Salon, SalonStatus, master_salons
 from app.models.shard import (
     DeliveryChannel,
     InventoryCategory,
@@ -54,10 +54,11 @@ from app.models.shard import (
     Review,
     Service,
     ServiceCategory,
+    StaffProfile,
 )
 from app.services.product_sales import UNIT_NAMES
 from app.services.text import uk_sort_key
-from app.tenancy.deps import MasterSession, TenantSession
+from app.tenancy.deps import MasterSession, SalonId, TenantSession
 from app.tenancy.registry import EngineRegistry, SalonNotFound, SalonSuspended
 from app.timeutils import LocalDatetime, day_bounds, to_local
 
@@ -939,3 +940,154 @@ async def sms_report(
         total.cost += row.cost
     total.cost = _money(total.cost)
     return Envelope(data=SmsReportOut(rows=rows, total=total))
+
+
+# --- Зарплата мастеров по филиалам ----------------------------------------------------
+# docs/multi-branch-masters.md: выручка за услуги — как в отчёте «Персонал» (оплаченные
+# неотменённые чеки записей мастера, по дате чека, без товаров), процент — из профиля
+# мастера в шарде филиала. Нет процента — сумма к выплате null.
+
+
+class PayrollBranchOut(ApiModel):
+    salon_id: uuid.UUID
+    salon_name: str
+    # false — шард филиала недоступен, цифр нет
+    available: bool = True
+    visits: int = 0
+    revenue: Decimal = Decimal(0)
+    commission_percent: Decimal | None = None
+    payout: Decimal | None = None
+
+
+class PayrollRowOut(ApiModel):
+    master_id: uuid.UUID
+    name: str
+    branches: list[PayrollBranchOut]
+    visits: int
+    revenue: Decimal
+    # null — ни в одном филиале не задан процент
+    payout: Decimal | None
+
+
+async def _payroll_branch(
+    session: AsyncSession, master_ids: list[uuid.UUID], date_from: datetime, date_to: datetime
+) -> tuple[dict[uuid.UUID, tuple[int, Decimal]], dict[uuid.UUID, Decimal | None]]:
+    money = {
+        master_id: (n, Decimal(amount or 0))
+        for master_id, amount, n in (
+            await session.execute(
+                select(
+                    Record.master_id,
+                    func.sum(Receipt.amount - Receipt.products_amount),
+                    func.count(),
+                )
+                .join(Record, Record.id == Receipt.record_id)
+                .where(
+                    Receipt.status != ReceiptStatus.CANCELLED,
+                    Receipt.date >= date_from,
+                    Receipt.date < date_to,
+                    Record.master_id.in_(master_ids),
+                )
+                .group_by(Record.master_id)
+            )
+        ).all()
+    }
+    percents: dict[uuid.UUID, Decimal | None] = {
+        master_id: percent
+        for master_id, percent in (
+            await session.execute(
+                select(StaffProfile.master_id, StaffProfile.commission_percent).where(
+                    StaffProfile.master_id.in_(master_ids)
+                )
+            )
+        ).all()
+    }
+    return money, percents
+
+
+@router.get("/payroll", response_model=Envelope[list[PayrollRowOut]])
+async def payroll_report(
+    user: SuperUser,
+    request: Request,
+    salon_id: SalonId,
+    master_session: MasterSession,
+    date_from: DateFrom,
+    date_to: DateTo,
+) -> Envelope[list[PayrollRowOut]]:
+    """Мастера текущего салона: по каждому филиалу, где он работает, и итог."""
+    _check_period(date_from, date_to)
+    masters = list(
+        await master_session.scalars(
+            select(Master)
+            .join(master_salons, master_salons.c.master_id == Master.id)
+            .where(master_salons.c.salon_id == salon_id)
+            .order_by(Master.first_name, Master.last_name)
+        )
+    )
+    if not masters:
+        return Envelope(data=[])
+    ids = [m.id for m in masters]
+    bindings = (
+        await master_session.execute(
+            select(master_salons.c.master_id, master_salons.c.salon_id).where(
+                master_salons.c.master_id.in_(ids)
+            )
+        )
+    ).all()
+    branch_ids = {sid for _, sid in bindings if sid in user.salon_ids}
+    salons = {
+        s.id: s
+        for s in await master_session.scalars(
+            select(Salon).where(Salon.id.in_(branch_ids)).order_by(Salon.name)
+        )
+    }
+    registry: EngineRegistry = request.app.state.engine_registry
+    data: dict[uuid.UUID, tuple[dict, dict] | None] = {}
+    for sid in salons:
+        try:
+            factory = await registry.get_sessionmaker(sid)
+            async with factory() as shard:
+                data[sid] = await _payroll_branch(shard, ids, date_from, date_to)
+        except (SalonNotFound, SalonSuspended, SQLAlchemyError, OSError):
+            data[sid] = None
+
+    by_master: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for master_id, sid in bindings:
+        if sid in salons:
+            by_master[master_id].append(sid)
+
+    rows = []
+    for master in masters:
+        branches = []
+        for sid in sorted(by_master[master.id], key=lambda x: uk_sort_key(salons[x].name)):
+            found = data[sid]
+            if found is None:
+                branches.append(
+                    PayrollBranchOut(salon_id=sid, salon_name=salons[sid].name, available=False)
+                )
+                continue
+            money, percents = found
+            visits, revenue = money.get(master.id, (0, Decimal(0)))
+            percent = percents.get(master.id)
+            branches.append(
+                PayrollBranchOut(
+                    salon_id=sid,
+                    salon_name=salons[sid].name,
+                    visits=visits,
+                    revenue=_money(revenue),
+                    commission_percent=percent,
+                    payout=_money(revenue * percent / 100) if percent is not None else None,
+                )
+            )
+        payouts = [b.payout for b in branches if b.payout is not None]
+        rows.append(
+            PayrollRowOut(
+                master_id=master.id,
+                name=master.full_name,
+                branches=branches,
+                visits=sum(b.visits for b in branches),
+                revenue=_money(sum((b.revenue for b in branches), Decimal(0))),
+                payout=_money(sum(payouts, Decimal(0))) if payouts else None,
+            )
+        )
+    return Envelope(data=rows)

@@ -15,6 +15,8 @@ const STALE_KEYS: Record<string, string[][]> = {
   'review.created': [['reviews']],
   // Смены поменялись: сетка «Графік роботи», рабочее время и загрузка в Розкладі.
   'shift.changed': [['shifts'], ['schedule'], ['records', 'daily-summary']],
+  // Занятость мастера в другом филиале: блоки «місто / район» и свободное время в Розкладі.
+  'master.busy_changed': [['records']],
 };
 
 /** Подписка на WebSocket-уведомления салона на время жизни layout. */

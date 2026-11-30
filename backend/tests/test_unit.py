@@ -38,6 +38,10 @@ def test_ws_master_sees_only_own_records() -> None:
     }
     assert visible_to(event, "master", "a")
     assert visible_to(event, "master", "b")
+    busy = {"event_type": "master.busy_changed", "payload": {"master_ids": ["a"]}}
+    assert visible_to(busy, "master", "a")
+    assert not visible_to(busy, "master", "b")
+    assert visible_to(busy, "administrator", "x")
     assert not visible_to(event, "master", "c")
     assert visible_to(event, "administrator", "c")
     review = {"event_type": "review.created", "payload": {"master_id": "a"}}

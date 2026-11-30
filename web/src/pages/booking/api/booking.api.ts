@@ -20,6 +20,14 @@ const keys = {
 
 const path = (slug: string) => ({ salon_slug: slug });
 
+/** Салоны сети для первой страницы `/booking`: адрес, телефон, график. */
+export const salonsQueryOptions = () =>
+  queryOptions({
+    queryKey: ['booking', 'salons'] as const,
+    queryFn: async ({ signal }) => unwrap(await publicApi.GET('/api/booking/salons', { signal })),
+    staleTime: 5 * 60_000,
+  });
+
 export const salonQueryOptions = (slug: string) =>
   queryOptions({
     queryKey: keys.salon(slug),
@@ -92,6 +100,48 @@ export const slotsQueryOptions = (
     queryFn: async ({ signal }) =>
       unwrap(
         await publicApi.GET('/api/booking/{salon_slug}/slots', {
+          params: { path: path(slug), query: { service_id: serviceId, master_id: masterId, date } },
+          signal,
+        }),
+      ),
+  });
+
+/**
+ * Мастер работает и в других филиалах: свободные дни по филиалам (этот — `current`). Чужой
+ * филиал попадает в ответ, только если там есть связанная услуга, которую мастер делает.
+ */
+export const networkAvailabilityQueryOptions = (
+  slug: string,
+  serviceId: string,
+  masterId: string,
+  month: string,
+) =>
+  queryOptions({
+    queryKey: ['booking', slug, 'network-availability', serviceId, masterId, month] as const,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await publicApi.GET('/api/booking/{salon_slug}/network-availability', {
+          params: {
+            path: path(slug),
+            query: { service_id: serviceId, master_id: masterId, month },
+          },
+          signal,
+        }),
+      ),
+  });
+
+/** Свободное время мастера на день в этом и других его филиалах (с адресом и ценой). */
+export const networkSlotsQueryOptions = (
+  slug: string,
+  serviceId: string,
+  masterId: string,
+  date: string,
+) =>
+  queryOptions({
+    queryKey: ['booking', slug, 'network-slots', serviceId, masterId, date] as const,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await publicApi.GET('/api/booking/{salon_slug}/network-slots', {
           params: { path: path(slug), query: { service_id: serviceId, master_id: masterId, date } },
           signal,
         }),
