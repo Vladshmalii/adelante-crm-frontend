@@ -40,6 +40,7 @@ import {
   type ReportsSearch,
   type ReportsTab,
 } from '../model/search';
+import { PayrollReport } from './PayrollReport';
 import { SmsReport } from './SmsReport';
 
 type Metric = Schema<'MetricOut'>;
@@ -127,6 +128,11 @@ export function ReportsPage() {
                 {can.reports.sms && (
                   <Col xs={24}>
                     <SmsReport period={api} />
+                  </Col>
+                )}
+                {can.reports.sms && (
+                  <Col xs={24}>
+                    <PayrollReport period={api} />
                   </Col>
                 )}
               </Row>

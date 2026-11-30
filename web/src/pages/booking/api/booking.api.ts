@@ -99,6 +99,48 @@ export const slotsQueryOptions = (
   });
 
 /**
+ * Мастер работает и в других филиалах: свободные дни по филиалам (этот — `current`). Чужой
+ * филиал попадает в ответ, только если там есть связанная услуга, которую мастер делает.
+ */
+export const networkAvailabilityQueryOptions = (
+  slug: string,
+  serviceId: string,
+  masterId: string,
+  month: string,
+) =>
+  queryOptions({
+    queryKey: ['booking', slug, 'network-availability', serviceId, masterId, month] as const,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await publicApi.GET('/api/booking/{salon_slug}/network-availability', {
+          params: {
+            path: path(slug),
+            query: { service_id: serviceId, master_id: masterId, month },
+          },
+          signal,
+        }),
+      ),
+  });
+
+/** Свободное время мастера на день в этом и других его филиалах (с адресом и ценой). */
+export const networkSlotsQueryOptions = (
+  slug: string,
+  serviceId: string,
+  masterId: string,
+  date: string,
+) =>
+  queryOptions({
+    queryKey: ['booking', slug, 'network-slots', serviceId, masterId, date] as const,
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await publicApi.GET('/api/booking/{salon_slug}/network-slots', {
+          params: { path: path(slug), query: { service_id: serviceId, master_id: masterId, date } },
+          signal,
+        }),
+      ),
+  });
+
+/**
  * Запись. `idempotencyKey` одинаковый для повторов одной и той же попытки: если ответ
  * потерялся и клиент нажмёт ещё раз, бекенд вернёт ту же запись, а не дубль.
  */

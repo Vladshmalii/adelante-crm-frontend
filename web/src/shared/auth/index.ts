@@ -8,3 +8,4 @@ export {
 } from './access';
 export { meQueryOptions } from './me.query';
 export { useViewer } from './use-viewer';
+export { useSwitchSalon } from './use-switch-salon';

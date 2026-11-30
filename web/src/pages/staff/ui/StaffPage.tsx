@@ -20,6 +20,8 @@ import { staffCountQueryOptions, staffListQueryOptions } from '../api/staff.quer
 import { staffFullName, statusLabels } from '../model/labels';
 import { canManage, isSelf } from '../model/rules';
 import { type StaffSearch, toListParams } from '../model/search';
+import { AttachMasterModal } from './AttachMasterModal';
+import { MergeMastersModal } from './MergeMastersModal';
 import { StaffDrawer } from './StaffDrawer';
 import { StaffFormModal } from './StaffFormModal';
 import { StaffStatsModal } from './StaffStatsModal';
@@ -46,6 +48,8 @@ export function StaffPage() {
 
   const [form, setForm] = useState<{ staff?: Staff } | null>(null);
   const [statsFor, setStatsFor] = useState<Staff | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const [mergeInto, setMergeInto] = useState<Staff | null>(null);
 
   const setSearch = (patch: Partial<StaffSearch>) =>
     navigate({ search: (prev) => ({ ...prev, ...patch }) });
@@ -117,6 +121,17 @@ export function StaffPage() {
               label: 'Статистика',
               onClick: () => {
                 setStatsFor(staff);
+              },
+            },
+          ]
+        : []),
+      ...(viewer.isSuperuser && staff.role === 'master'
+        ? [
+            {
+              key: 'merge',
+              label: 'Об’єднати з профілем іншої філії',
+              onClick: () => {
+                setMergeInto(staff);
               },
             },
           ]
@@ -277,6 +292,16 @@ export function StaffPage() {
             ),
             can.staff.manageMasters && (
               <Button
+                key="attach"
+                onClick={() => {
+                  setAttaching(true);
+                }}
+              >
+                Майстер з іншої філії
+              </Button>
+            ),
+            can.staff.manageMasters && (
+              <Button
                 key="create"
                 type="primary"
                 icon={<PlusOutlined />}
@@ -304,6 +329,18 @@ export function StaffPage() {
         staff={form?.staff}
         onOpenChange={(open) => {
           if (!open) setForm(null);
+        }}
+      />
+      <AttachMasterModal
+        open={attaching}
+        onClose={() => {
+          setAttaching(false);
+        }}
+      />
+      <MergeMastersModal
+        target={mergeInto}
+        onClose={() => {
+          setMergeInto(null);
         }}
       />
       <StaffStatsModal

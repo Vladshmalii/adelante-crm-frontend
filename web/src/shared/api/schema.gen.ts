@@ -1491,6 +1491,212 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/network/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Blocks
+         * @description Блоки занятости мастеров текущего салона в других филиалах за период.
+         */
+        get: operations["list_blocks_api_admin_v1_network_blocks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Branches
+         * @description Салоны, доступные пользователю (для переключения и подписей).
+         */
+        get: operations["list_branches_api_admin_v1_network_branches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/branches/{branch_id}/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Branch Services
+         * @description Активные услуги другого филиала — выбрать, с какой связать свою.
+         */
+        get: operations["branch_services_api_admin_v1_network_branches__branch_id__services_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/masters/{master_id}/attach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach Master
+         * @description Мастер другого филиала начинает работать и в текущем салоне.
+         */
+        post: operations["attach_master_api_admin_v1_network_masters__master_id__attach_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/masters/{master_id}/day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Master Day
+         * @description Режим календаря «майстер у всіх філіях»: все записи мастера за день одной лентой.
+         */
+        get: operations["master_day_api_admin_v1_network_masters__master_id__day_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/masters/{master_id}/travel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Master Travel
+         * @description Дорога мастера от текущего салона до других его филиалов.
+         */
+        get: operations["get_master_travel_api_admin_v1_network_masters__master_id__travel_get"];
+        /** Put Master Travel */
+        put: operations["put_master_travel_api_admin_v1_network_masters__master_id__travel_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/masters/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Master Candidates
+         * @description Мастера других доступных салонов, которых ещё нет в текущем.
+         */
+        get: operations["master_candidates_api_admin_v1_network_masters_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/masters/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Masters
+         * @description Один человек — два профиля (например, после импорта из Altegio): объединить.
+         */
+        post: operations["merge_masters_api_admin_v1_network_masters_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/services/{service_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Service Links
+         * @description Та же услуга в других филиалах (для записи к мастеру в другом филиале).
+         */
+        get: operations["get_service_links_api_admin_v1_network_services__service_id__links_get"];
+        /**
+         * Put Service Links
+         * @description Задать связки целиком: пустой список — услуга ни с чем не связана.
+         */
+        put: operations["put_service_links_api_admin_v1_network_services__service_id__links_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/network/travel-times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Travel Times
+         * @description Дорога от текущего салона до остальных доступных салонов.
+         */
+        get: operations["get_travel_times_api_admin_v1_network_travel_times_get"];
+        /** Put Travel Times */
+        put: operations["put_travel_times_api_admin_v1_network_travel_times_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/payment-methods": {
         parameters: {
             query?: never;
@@ -1751,6 +1957,26 @@ export interface paths {
          * @description Все отчёты одним файлом; администратору — без денежных колонок и листа выручки.
          */
         get: operations["export_reports_api_admin_v1_reports_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/reports/payroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Payroll Report
+         * @description Мастера текущего салона: по каждому филиалу, где он работает, и итог.
+         */
+        get: operations["payroll_report_api_admin_v1_reports_payroll_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2435,6 +2661,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/booking/{salon_slug}/network-availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network Availability
+         * @description Дни со свободным временем мастера по филиалам (календарь «будь-яка філія»).
+         */
+        get: operations["network_availability_api_booking__salon_slug__network_availability_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/booking/{salon_slug}/network-slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network Slots
+         * @description Свободное время мастера на дату в этом и других его филиалах (со связанной услугой).
+         */
+        get: operations["network_slots_api_booking__salon_slug__network_slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/booking/{salon_slug}/records": {
         parameters: {
             query?: never;
@@ -2801,6 +3067,20 @@ export interface components {
             /** Productscount */
             productsCount: number;
         };
+        /** MasterDayOut */
+        app__api__admin__network__MasterDayOut: {
+            /** Branches */
+            branches: components["schemas"]["BranchOut"][];
+            /**
+             * Masterid
+             * Format: uuid
+             */
+            masterId: string;
+            /** Mastername */
+            masterName: string;
+            /** Records */
+            records: components["schemas"]["DayRecordOut"][];
+        };
         /** SlotOut */
         app__api__admin__records__SlotOut: {
             /** Label */
@@ -2952,6 +3232,25 @@ export interface components {
             data: components["schemas"]["app__api__admin__inventory__CategoryOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** AttachIn */
+        AttachIn: {
+            /** Color */
+            color?: string | null;
+            /** Commissionpercent */
+            commissionPercent?: number | string | null;
+            /** Position */
+            position?: string | null;
+        };
+        /** AttachOut */
+        AttachOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * AuditAction
          * @enum {string}
@@ -2986,6 +3285,45 @@ export interface components {
         AvailabilityOut: {
             /** Dates */
             dates: string[];
+        };
+        /**
+         * BlockOut
+         * @description Запись мастера в другом филиале — серый блок в его колонке (без клиента и услуги).
+         */
+        BlockOut: {
+            /** Canopen */
+            canOpen: boolean;
+            /**
+             * Endat
+             * Format: date-time
+             */
+            endAt: string;
+            /**
+             * Masterid
+             * Format: uuid
+             */
+            masterId: string;
+            /**
+             * Recordid
+             * Format: uuid
+             */
+            recordId: string;
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+            /** Salonlabel */
+            salonLabel: string;
+            /** Salonname */
+            salonName: string;
+            /**
+             * Startat
+             * Format: date-time
+             */
+            startAt: string;
+            /** Travelminutes */
+            travelMinutes: number;
         };
         /** Body_commit_altegio_import_api_admin_v1_services_import_altegio_post */
         Body_commit_altegio_import_api_admin_v1_services_import_altegio_post: {
@@ -3164,6 +3502,48 @@ export interface components {
              * Format: date-time
              */
             start_at: string;
+        };
+        /** BranchOut */
+        BranchOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
+        /** BranchServiceOut */
+        BranchServiceOut: {
+            /** Durationminutes */
+            durationMinutes: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+        };
+        /** CandidateOut */
+        CandidateOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Phone */
+            phone: string | null;
+            /** Salons */
+            salons: string[];
         };
         /** CardIssueIn */
         CardIssueIn: {
@@ -4147,6 +4527,44 @@ export interface components {
             comment: string | null;
             type: components["schemas"]["ShiftKind"];
         };
+        /** DayRecordOut */
+        DayRecordOut: {
+            /** Canopen */
+            canOpen: boolean;
+            /** Clientname */
+            clientName: string | null;
+            /**
+             * Endat
+             * Format: date-time
+             */
+            endAt: string;
+            /** Iscurrentsalon */
+            isCurrentSalon: boolean;
+            /**
+             * Recordid
+             * Format: uuid
+             */
+            recordId: string;
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+            /** Salonlabel */
+            salonLabel: string;
+            /** Salonname */
+            salonName: string;
+            /** Services */
+            services: string[] | null;
+            /**
+             * Startat
+             * Format: date-time
+             */
+            startAt: string;
+            status: components["schemas"]["RecordStatus"];
+            /** Travelwaived */
+            travelWaived: boolean;
+        };
         /** DaySummaryOut */
         DaySummaryOut: {
             /** Bookedminutes */
@@ -4266,6 +4684,11 @@ export interface components {
         /** Envelope[AccountOut] */
         Envelope_AccountOut_: {
             data: components["schemas"]["AccountOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[AttachOut] */
+        Envelope_AttachOut_: {
+            data: components["schemas"]["AttachOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[BonusRuleOut] */
@@ -4392,10 +4815,34 @@ export interface components {
             data: components["schemas"]["AuditOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[list[BlockOut]] */
+        Envelope_list_BlockOut__: {
+            /** Data */
+            data: components["schemas"]["BlockOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[list[BonusRuleOut]] */
         Envelope_list_BonusRuleOut__: {
             /** Data */
             data: components["schemas"]["BonusRuleOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[list[BranchOut]] */
+        Envelope_list_BranchOut__: {
+            /** Data */
+            data: components["schemas"]["BranchOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[list[BranchServiceOut]] */
+        Envelope_list_BranchServiceOut__: {
+            /** Data */
+            data: components["schemas"]["BranchServiceOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[list[CandidateOut]] */
+        Envelope_list_CandidateOut__: {
+            /** Data */
+            data: components["schemas"]["CandidateOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[list[CardTypeOut]] */
@@ -4488,6 +4935,12 @@ export interface components {
             data: components["schemas"]["MasterScheduleOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[list[MasterTravelOut]] */
+        Envelope_list_MasterTravelOut__: {
+            /** Data */
+            data: components["schemas"]["MasterTravelOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[list[MovementOut]] */
         Envelope_list_MovementOut__: {
             /** Data */
@@ -4516,6 +4969,12 @@ export interface components {
         Envelope_list_PaymentMethodRefOut__: {
             /** Data */
             data: components["schemas"]["PaymentMethodRefOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[list[PayrollRowOut]] */
+        Envelope_list_PayrollRowOut__: {
+            /** Data */
+            data: components["schemas"]["PayrollRowOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[list[ProductOut]] */
@@ -4552,6 +5011,12 @@ export interface components {
         Envelope_list_ReviewOut__: {
             /** Data */
             data: components["schemas"]["ReviewOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[list[ServiceLinkOut]] */
+        Envelope_list_ServiceLinkOut__: {
+            /** Data */
+            data: components["schemas"]["ServiceLinkOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[list[ServiceOut]] */
@@ -4608,6 +5073,12 @@ export interface components {
             data: components["schemas"]["TransactionOut"][];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[list[TravelTimeOut]] */
+        Envelope_list_TravelTimeOut__: {
+            /** Data */
+            data: components["schemas"]["TravelTimeOut"][];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[list[VisitOut]] */
         Envelope_list_VisitOut__: {
             /** Data */
@@ -4619,9 +5090,19 @@ export interface components {
             data: components["schemas"]["LoyaltyCardOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[MasterDayOut] */
+        Envelope_MasterDayOut_: {
+            data: components["schemas"]["app__api__admin__network__MasterDayOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[MeOut] */
         Envelope_MeOut_: {
             data: components["schemas"]["MeOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[MergeOut] */
+        Envelope_MergeOut_: {
+            data: components["schemas"]["MergeOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[MovementOut] */
@@ -5305,6 +5786,25 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** MasterTravelIn */
+        MasterTravelIn: {
+            /** Items */
+            items: components["schemas"]["TravelTimeIn"][];
+        };
+        /** MasterTravelOut */
+        MasterTravelOut: {
+            /** Minutes */
+            minutes: number | null;
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+            /** Salonminutes */
+            salonMinutes: number;
+            /** Salonname */
+            salonName: string;
+        };
         /** MeOut */
         MeOut: {
             /** Additionalphone */
@@ -5371,6 +5871,31 @@ export interface components {
             /** Phone */
             phone?: string | null;
         };
+        /** MergeIn */
+        MergeIn: {
+            /**
+             * Sourceid
+             * Format: uuid
+             */
+            sourceId: string;
+            /**
+             * Targetid
+             * Format: uuid
+             */
+            targetId: string;
+        };
+        /** MergeOut */
+        MergeOut: {
+            /** Records */
+            records: number;
+            /** Salons */
+            salons: string[];
+            /**
+             * Targetid
+             * Format: uuid
+             */
+            targetId: string;
+        };
         /** MetricOut */
         MetricOut: {
             /** Changepercent */
@@ -5434,6 +5959,45 @@ export interface components {
          * @enum {string}
          */
         MovementType: "receipt" | "write_off" | "adjustment" | "sale";
+        /** NetworkAvailabilityOut */
+        NetworkAvailabilityOut: {
+            /** Current */
+            current: boolean;
+            /** Dates */
+            dates: string[];
+            /** Salon Slug */
+            salon_slug: string;
+        };
+        /** NetworkSalonOut */
+        NetworkSalonOut: {
+            /** Address */
+            address: string | null;
+            /** Name */
+            name: string;
+            /** Short Label */
+            short_label: string | null;
+            /** Slug */
+            slug: string;
+        };
+        /** NetworkSlotsOut */
+        NetworkSlotsOut: {
+            /** Current */
+            current: boolean;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /** Price */
+            price: string;
+            salon: components["schemas"]["NetworkSalonOut"];
+            /**
+             * Service Id
+             * Format: uuid
+             */
+            service_id: string;
+            /** Service Name */
+            service_name: string;
+            /** Slots */
+            slots: components["schemas"]["app__api__booking__router__SlotOut"][];
+        };
         /** NewClientIn */
         NewClientIn: {
             /** Name */
@@ -5726,6 +6290,53 @@ export interface components {
          * @enum {string}
          */
         PaymentStatus: "unpaid" | "partial" | "paid";
+        /** PayrollBranchOut */
+        PayrollBranchOut: {
+            /**
+             * Available
+             * @default true
+             */
+            available: boolean;
+            /** Commissionpercent */
+            commissionPercent?: string | null;
+            /** Payout */
+            payout?: string | null;
+            /**
+             * Revenue
+             * @default 0
+             */
+            revenue: string;
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+            /** Salonname */
+            salonName: string;
+            /**
+             * Visits
+             * @default 0
+             */
+            visits: number;
+        };
+        /** PayrollRowOut */
+        PayrollRowOut: {
+            /** Branches */
+            branches: components["schemas"]["PayrollBranchOut"][];
+            /**
+             * Masterid
+             * Format: uuid
+             */
+            masterId: string;
+            /** Name */
+            name: string;
+            /** Payout */
+            payout: string | null;
+            /** Revenue */
+            revenue: string;
+            /** Visits */
+            visits: number;
+        };
         /**
          * PersonRef
          * @description Короткая ссылка на человека в ответах: {id, name}.
@@ -6092,6 +6703,8 @@ export interface components {
             clientId?: string | null;
             /** Comment */
             comment?: string | null;
+            /** Confirmcrossbranch */
+            confirmCrossBranch?: boolean | null;
             /** Endat */
             endAt?: string | null;
             /** @default standard */
@@ -6113,6 +6726,11 @@ export interface components {
              * Format: date-time
              */
             startAt: string;
+            /**
+             * Travelwaived
+             * @default false
+             */
+            travelWaived: boolean;
             /** Visitorname */
             visitorName?: string | null;
             /** Visitorphone */
@@ -6179,6 +6797,8 @@ export interface components {
             status: components["schemas"]["RecordStatus"];
             /** Totalamount */
             totalAmount: string;
+            /** Travelwaived */
+            travelWaived: boolean;
             /** Visitorname */
             visitorName: string | null;
             /** Visitorphone */
@@ -6241,6 +6861,8 @@ export interface components {
             status: components["schemas"]["RecordStatus"];
             /** Totalamount */
             totalAmount: string;
+            /** Travelwaived */
+            travelWaived: boolean;
             /** Visitorname */
             visitorName: string | null;
             /** Visitorphone */
@@ -6250,6 +6872,8 @@ export interface components {
         RecordPatchIn: {
             /** Comment */
             comment?: string | null;
+            /** Confirmcrossbranch */
+            confirmCrossBranch?: boolean | null;
             /** Endat */
             endAt?: string | null;
             importance?: components["schemas"]["RecordImportance"] | null;
@@ -6263,6 +6887,8 @@ export interface components {
             serviceIds?: string[] | null;
             /** Startat */
             startAt?: string | null;
+            /** Travelwaived */
+            travelWaived?: boolean | null;
             /** Visitorname */
             visitorName?: string | null;
             /** Visitorphone */
@@ -6546,6 +7172,8 @@ export interface components {
             openedOn: string | null;
             /** Phone */
             phone: string | null;
+            /** Shortlabel */
+            shortLabel: string | null;
             /** Website */
             website: string | null;
         };
@@ -6574,6 +7202,8 @@ export interface components {
             openedOn?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Shortlabel */
+            shortLabel?: string | null;
             /** Website */
             website?: string | null;
         };
@@ -6690,6 +7320,43 @@ export interface components {
             price: number | string;
             /** @default active */
             status: components["schemas"]["ServiceStatus"];
+        };
+        /** ServiceLinkIn */
+        ServiceLinkIn: {
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+            /**
+             * Serviceid
+             * Format: uuid
+             */
+            serviceId: string;
+        };
+        /** ServiceLinkOut */
+        ServiceLinkOut: {
+            /** Price */
+            price: string | null;
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+            /** Salonname */
+            salonName: string;
+            /**
+             * Serviceid
+             * Format: uuid
+             */
+            serviceId: string;
+            /** Servicename */
+            serviceName: string | null;
+        };
+        /** ServiceLinksIn */
+        ServiceLinksIn: {
+            /** Links */
+            links: components["schemas"]["ServiceLinkIn"][];
         };
         /** ServicePatchIn */
         ServicePatchIn: {
@@ -7267,6 +7934,8 @@ export interface components {
         StaffStatus: "active" | "fired";
         /** StatusIn */
         StatusIn: {
+            /** Confirmcrossbranch */
+            confirmCrossBranch?: boolean | null;
             status: components["schemas"]["RecordStatus"];
         };
         /**
@@ -7726,6 +8395,35 @@ export interface components {
          * @enum {string}
          */
         TransactionType: "topup" | "refund" | "payment" | "accrual" | "reversal" | "adjustment" | "burn";
+        /** TravelTimeIn */
+        TravelTimeIn: {
+            /** Minutes */
+            minutes: number | null;
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+        };
+        /** TravelTimeOut */
+        TravelTimeOut: {
+            /** Isdefault */
+            isDefault: boolean;
+            /** Minutes */
+            minutes: number;
+            /**
+             * Salonid
+             * Format: uuid
+             */
+            salonId: string;
+            /** Salonname */
+            salonName: string;
+        };
+        /** TravelTimesIn */
+        TravelTimesIn: {
+            /** Items */
+            items: components["schemas"]["TravelTimeIn"][];
+        };
         /** UploadOut */
         UploadOut: {
             /**
@@ -11126,6 +11824,425 @@ export interface operations {
             };
         };
     };
+    list_blocks_api_admin_v1_network_blocks_get: {
+        parameters: {
+            query: {
+                dateFrom: string;
+                dateTo?: string | null;
+                masterIds?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_BlockOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_branches_api_admin_v1_network_branches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_BranchOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    branch_services_api_admin_v1_network_branches__branch_id__services_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_BranchServiceOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attach_master_api_admin_v1_network_masters__master_id__attach_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                master_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AttachOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    master_day_api_admin_v1_network_masters__master_id__day_get: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                master_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_MasterDayOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_master_travel_api_admin_v1_network_masters__master_id__travel_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                master_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_MasterTravelOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_master_travel_api_admin_v1_network_masters__master_id__travel_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                master_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasterTravelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_MasterTravelOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    master_candidates_api_admin_v1_network_masters_candidates_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_CandidateOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_masters_api_admin_v1_network_masters_merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_MergeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_service_links_api_admin_v1_network_services__service_id__links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_ServiceLinkOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_service_links_api_admin_v1_network_services__service_id__links_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceLinksIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_ServiceLinkOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_travel_times_api_admin_v1_network_travel_times_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_TravelTimeOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_travel_times_api_admin_v1_network_travel_times_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TravelTimesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_TravelTimeOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_payment_methods_api_admin_v1_payment_methods_get: {
         parameters: {
             query?: never;
@@ -11656,6 +12773,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    payroll_report_api_admin_v1_reports_payroll_get: {
+        parameters: {
+            query: {
+                dateFrom: string;
+                dateTo: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_PayrollRowOut__"];
                 };
             };
             /** @description Validation Error */
@@ -13210,6 +14359,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MasterOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    network_availability_api_booking__salon_slug__network_availability_get: {
+        parameters: {
+            query: {
+                master_id: string;
+                /** @description YYYY-MM */
+                month: string;
+                service_id: string;
+            };
+            header?: never;
+            path: {
+                salon_slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAvailabilityOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    network_slots_api_booking__salon_slug__network_slots_get: {
+        parameters: {
+            query: {
+                date: string;
+                master_id: string;
+                service_id: string;
+            };
+            header?: never;
+            path: {
+                salon_slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkSlotsOut"][];
                 };
             };
             /** @description Validation Error */

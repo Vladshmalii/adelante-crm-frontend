@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ApiError, conflictRecords, errorMessage, unwrap } from './errors';
+import { ApiError, conflictRecords, crossBranchConflicts, errorMessage, unwrap } from './errors';
 
 const response = (status: number) => new Response(null, { status });
 
@@ -73,5 +73,33 @@ describe('conflictRecords', () => {
   it('для других ошибок — пусто', () => {
     expect(conflictRecords(new ApiError(422, { message: 'x', code: 'past' }))).toEqual([]);
     expect(conflictRecords(new Error('x'))).toEqual([]);
+  });
+});
+
+describe('конфликт с другим филиалом', () => {
+  const conflict = {
+    salonId: 's2',
+    salonLabel: 'місто',
+    recordId: 'r1',
+    startAt: '2026-12-03T08:00:00Z',
+    endAt: '2026-12-03T09:00:00Z',
+    travelMinutes: 15,
+  };
+
+  it('достаёт конфликты из 409 cross_branch_conflict', () => {
+    const error = new ApiError(409, {
+      message: 'Майстер зайнятий в іншій філії',
+      code: 'cross_branch_conflict',
+      details: { conflicts: [conflict] },
+    });
+    expect(error.message).toBe('Майстер зайнятий в іншій філії');
+    expect(crossBranchConflicts(error)).toEqual([conflict]);
+  });
+
+  it('для других ошибок — null', () => {
+    expect(crossBranchConflicts(new ApiError(409, { message: 'x', code: 'has_records' }))).toBe(
+      null,
+    );
+    expect(crossBranchConflicts(new Error('x'))).toBe(null);
   });
 });

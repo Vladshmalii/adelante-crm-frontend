@@ -381,7 +381,7 @@ class RecordCreateIn(ApiModel):
     reminder_enabled: bool = True
     # «Скоротити дорогу» и подтверждение записи поверх занятости в другом филиале
     travel_waived: bool = False
-    confirm_cross_branch: bool = False
+    confirm_cross_branch: bool | None = None
 
 
 def cross_branch_error(exc: records_service.RecordError) -> ApiError:
@@ -452,7 +452,7 @@ async def create_record(
                 visitor_phone=body.visitor_phone,
                 reminder_enabled=body.reminder_enabled,
                 travel_waived=body.travel_waived,
-                confirm_cross_branch=body.confirm_cross_branch,
+                confirm_cross_branch=bool(body.confirm_cross_branch),
                 created_by=author.id,
                 created_by_name=author.name,
             ),
@@ -540,7 +540,7 @@ class RecordPatchIn(ApiModel):
     reminder_enabled: bool | None = None
     travel_waived: bool | None = None
     # Сохранить, даже если время пересекается с записями мастера в другом филиале
-    confirm_cross_branch: bool = False
+    confirm_cross_branch: bool | None = None
 
 
 PLAIN_PATCH_FIELDS = (
@@ -655,7 +655,7 @@ async def patch_record(
                 record.start_at,
                 record.end_at,
                 waived=record.travel_waived,
-                confirmed=body.confirm_cross_branch,
+                confirmed=bool(body.confirm_cross_branch),
             )
         except (
             records_service.CrossBranchConflict,
@@ -702,7 +702,7 @@ async def patch_record(
 class StatusIn(ApiModel):
     status: RecordStatus
     # Восстановление отменённой записи поверх занятости мастера в другом филиале
-    confirm_cross_branch: bool = False
+    confirm_cross_branch: bool | None = None
 
 
 @router.post("/records/{record_id}/status", response_model=Envelope[RecordOut])
@@ -739,7 +739,7 @@ async def set_status(
                 record.start_at,
                 record.end_at,
                 waived=record.travel_waived,
-                confirmed=body.confirm_cross_branch,
+                confirmed=bool(body.confirm_cross_branch),
             )
         except (
             records_service.CrossBranchConflict,

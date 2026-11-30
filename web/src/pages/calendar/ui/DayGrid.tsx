@@ -37,6 +37,7 @@ import {
   parseClock,
   todayInSalon,
 } from '../model/time';
+import { type Block, ForeignBlock } from './ForeignBlock';
 import { RecordCard } from './RecordCard';
 import { useResize } from './use-resize';
 
@@ -57,6 +58,8 @@ interface DayGridProps {
   date: string;
   columns: Column[];
   records: RecordItem[];
+  /** Записи мастеров в других филиалах — серые блоки с дорогой. */
+  blocks?: Block[];
   step: Step;
   onOpen: (record: RecordItem) => void;
   onCreate: (target: MoveTarget) => void;
@@ -92,7 +95,7 @@ function workLabel(column: Column, date: string): string | null {
 }
 
 export function DayGrid(props: DayGridProps) {
-  const { date, columns, records, step, onMove } = props;
+  const { date, columns, records, blocks, step, onMove } = props;
   const { token } = theme.useToken();
   const scrollRef = useRef<HTMLDivElement>(null);
   const ppm = HOUR_PX[step] / 60;
@@ -106,8 +109,12 @@ export function DayGrid(props: DayGridProps) {
       end: minutesOfDay(r.startAt) + durationMinutes(r.startAt, r.endAt),
     }));
     for (const c of columns) spans.push(...windowsOf(c, date));
+    for (const b of blocks ?? []) {
+      const start = minutesOfDay(b.startAt);
+      spans.push({ start, end: start + durationMinutes(b.startAt, b.endAt) });
+    }
     return visibleHours(spans);
-  }, [records, columns, date]);
+  }, [records, columns, date, blocks]);
   const height = (hours.end - hours.start) * ppm;
 
   // При открытии дня — прокрутка к текущему часу (сегодня) или к началу работы.
@@ -271,6 +278,7 @@ function DayColumn({
   column,
   date,
   records,
+  blocks,
   step,
   hours,
   ppm,
@@ -284,6 +292,7 @@ function DayColumn({
   const { token } = theme.useToken();
   const { setNodeRef, isOver } = useDroppable({ id: columnKey(column.id), data: { column } });
   const own = recordsOf(records, column);
+  const foreign = column.id === null ? [] : (blocks ?? []).filter((b) => b.masterId === column.id);
   const spans = own.map((r) => {
     const start = minutesOfDay(r.startAt);
     return { start, end: start + durationMinutes(r.startAt, r.endAt), item: r };
@@ -355,6 +364,9 @@ function DayColumn({
         >
           Перерва
         </div>
+      ))}
+      {foreign.map((b) => (
+        <ForeignBlock key={b.recordId} block={b} top={top(minutesOfDay(b.startAt))} ppm={ppm} />
       ))}
       {placed.map((p) => (
         <DraggableCard

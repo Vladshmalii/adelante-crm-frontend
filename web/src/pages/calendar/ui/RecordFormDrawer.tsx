@@ -45,10 +45,12 @@ import {
   calendarRecordsQueryOptions,
   clientCardQueryOptions,
   clientSearchQueryOptions,
+  networkBlocksQueryOptions,
   slotsQueryOptions,
 } from '../api/calendar.queries';
 import { overlapsAny } from '../model/layout';
-import { durationMinutes, minutesOfDay, toIso } from '../model/time';
+import { durationMinutes, formatClock, minutesOfDay, toIso } from '../model/time';
+import { CROSS_BRANCH_DECLINED, useCrossBranchConfirm } from './use-cross-branch';
 
 type RecordItem = Schema<'RecordOut'>;
 type Service = Schema<'app__api__admin__services__ServiceOut'>;
@@ -71,6 +73,8 @@ interface FormValues {
   comment?: string;
   internalNotes?: string;
   reminderEnabled: boolean;
+  /** «Скоротити дорогу»: не учитывать дорогу до записей мастера в других филиалах. */
+  travelWaived: boolean;
   clientMode: 'search' | 'new';
   clientId?: string;
   newClientName?: string;
@@ -133,6 +137,7 @@ function RecordForm({
   const [form] = Form.useForm<FormValues>();
   const create = useCreateRecord();
   const update = useUpdateRecord();
+  const crossBranch = useCrossBranchConfirm();
   const editing = state.mode === 'edit' ? state.record : null;
 
   const initialValues = useMemo<Partial<FormValues>>(() => {
@@ -149,6 +154,7 @@ function RecordForm({
         importance: r.importance,
         comment: r.comment ?? undefined,
         reminderEnabled: r.reminderEnabled,
+        travelWaived: r.travelWaived,
         forOther: !!(r.visitorName ?? r.visitorPhone),
         visitorName: r.visitorName ?? undefined,
         visitorPhone: r.visitorPhone ?? undefined,
@@ -166,6 +172,7 @@ function RecordForm({
       importance: 'standard',
       source: 'admin',
       reminderEnabled: true,
+      travelWaived: false,
       clientMode: 'search',
       forOther: false,
     };
@@ -180,39 +187,53 @@ function RecordForm({
       ? { visitorName: blank(v.visitorName), visitorPhone: blank(v.visitorPhone) }
       : { visitorName: null, visitorPhone: null };
     try {
-      let saved: RecordItem;
+      let saved: RecordItem | typeof CROSS_BRANCH_DECLINED;
       if (editing) {
-        saved = await update.mutateAsync({
-          id: editing.id,
-          body: {
+        saved = await crossBranch((confirmCrossBranch) =>
+          update.mutateAsync({
+            id: editing.id,
+            body: {
+              startAt,
+              endAt,
+              serviceIds: v.serviceIds,
+              importance: v.importance,
+              comment: blank(v.comment),
+              internalNotes: blank(v.internalNotes),
+              reminderEnabled: v.reminderEnabled,
+              travelWaived: v.travelWaived,
+              confirmCrossBranch,
+              ...visitor,
+              // Смену мастера бекенд разрешает только администратору.
+              ...(can.records.manageAll ? { masterId } : {}),
+            },
+          }),
+        );
+      } else {
+        saved = await crossBranch((confirmCrossBranch) =>
+          create.mutateAsync({
+            masterId: viewer.isMaster ? viewer.id : masterId,
+            serviceIds: v.serviceIds,
             startAt,
             endAt,
-            serviceIds: v.serviceIds,
             importance: v.importance,
+            source: v.source,
             comment: blank(v.comment),
-            internalNotes: blank(v.internalNotes),
             reminderEnabled: v.reminderEnabled,
+            travelWaived: v.travelWaived,
+            confirmCrossBranch,
             ...visitor,
-            // Смену мастера бекенд разрешает только администратору.
-            ...(can.records.manageAll ? { masterId } : {}),
-          },
-        });
-      } else {
-        saved = await create.mutateAsync({
-          masterId: viewer.isMaster ? viewer.id : masterId,
-          serviceIds: v.serviceIds,
-          startAt,
-          endAt,
-          importance: v.importance,
-          source: v.source,
-          comment: blank(v.comment),
-          reminderEnabled: v.reminderEnabled,
-          ...visitor,
-          ...(v.clientMode === 'new'
-            ? { newClient: { name: (v.newClientName ?? '').trim(), phone: v.newClientPhone ?? '' } }
-            : { clientId: v.clientId }),
-        });
+            ...(v.clientMode === 'new'
+              ? {
+                  newClient: {
+                    name: (v.newClientName ?? '').trim(),
+                    phone: v.newClientPhone ?? '',
+                  },
+                }
+              : { clientId: v.clientId }),
+          }),
+        );
       }
+      if (saved === CROSS_BRANCH_DECLINED) return false;
       message.success(editing ? 'Запис оновлено' : 'Запис створено');
       if (saved.outsideShift) message.warning('Запис поза зміною майстра');
       onSaved(saved);
@@ -271,6 +292,7 @@ function WhenBlock({
   const time = Form.useWatch('time', form) as Dayjs | undefined;
   const endTime = Form.useWatch('endTime', form);
   const serviceIds = Form.useWatch('serviceIds', form) as string[] | undefined;
+  const travelWaived = Form.useWatch('travelWaived', form) as boolean | undefined;
   const { data: services = [] } = useQuery(activeServicesQueryOptions());
   const [slots, setSlots] = useState<{ startAt: string; label: string }[] | null>(null);
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -281,6 +303,13 @@ function WhenBlock({
     ...calendarRecordsQueryOptions(day ?? '', day ?? ''),
     enabled: !!day && !!realMaster,
   });
+
+  // Записи мастера в других филиалах в этот день (с дорогой) — блоки «місто / район».
+  const { data: dayBlocks = [] } = useQuery({
+    ...networkBlocksQueryOptions(day ?? '', day ?? ''),
+    enabled: !!day && !!realMaster,
+  });
+  const masterBlocks = dayBlocks.filter((b) => b.masterId === realMaster);
 
   const servicesMinutes = services
     .filter((s) => (serviceIds ?? []).includes(s.id))
@@ -313,6 +342,16 @@ function WhenBlock({
             }),
         )
       : false;
+
+  const foreignBusy =
+    start !== null && duration !== null
+      ? masterBlocks.filter((b) => {
+          const travel = travelWaived ? 0 : b.travelMinutes;
+          const s = minutesOfDay(b.startAt) - travel;
+          const e = minutesOfDay(b.startAt) + durationMinutes(b.startAt, b.endAt) + travel;
+          return s < start + duration && e > start;
+        })
+      : [];
 
   const findSlots = async () => {
     if (!realMaster || !day || !serviceIds?.length) return;
@@ -415,6 +454,30 @@ function WhenBlock({
           title="Цей час вже зайнятий майстром"
           style={{ marginBottom: 12 }}
         />
+      )}
+      {foreignBusy.map((b) => (
+        <Alert
+          key={b.recordId}
+          type="warning"
+          showIcon
+          title={`Майстер у філії «${b.salonLabel}»: ${formatClock(minutesOfDay(b.startAt))}–${formatClock(minutesOfDay(b.endAt))}`}
+          description={
+            travelWaived || !b.travelMinutes
+              ? undefined
+              : `З дорогою ${b.travelMinutes} хв до і після`
+          }
+          style={{ marginBottom: 12 }}
+        />
+      ))}
+      {masterBlocks.length > 0 && (
+        <Form.Item
+          name="travelWaived"
+          valuePropName="checked"
+          tooltip="Не враховувати час на дорогу між філіями для цього запису"
+          style={{ marginBottom: 12 }}
+        >
+          <Checkbox>Скоротити дорогу</Checkbox>
+        </Form.Item>
       )}
       {realMaster && (
         <Button

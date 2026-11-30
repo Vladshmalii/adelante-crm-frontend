@@ -2,6 +2,7 @@ import { PageContainer } from '@ant-design/pro-components';
 import { getRouteApi } from '@tanstack/react-router';
 
 import type { SettingsTab } from '../model/search';
+import { BranchesTab } from './BranchesTab';
 import { NotificationsTab } from './NotificationsTab';
 import { SalonInfoTab } from './SalonInfoTab';
 import { SalonScheduleTab } from './SalonScheduleTab';
@@ -12,6 +13,7 @@ const TABS: { key: SettingsTab; tab: string }[] = [
   { key: 'salon', tab: 'Салон' },
   { key: 'schedule', tab: 'Графік роботи' },
   { key: 'notifications', tab: 'Нагадування' },
+  { key: 'branches', tab: 'Філії' },
 ];
 
 /**
@@ -31,6 +33,7 @@ export function SettingsPage() {
       {tab === 'salon' && <SalonInfoTab />}
       {tab === 'schedule' && <SalonScheduleTab />}
       {tab === 'notifications' && <NotificationsTab />}
+      {tab === 'branches' && <BranchesTab />}
     </PageContainer>
   );
 }

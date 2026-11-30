@@ -14,7 +14,40 @@ export const calendarKeys = {
   records: (from: string, to: string) => ['records', 'calendar', from, to] as const,
   summary: (from: string, to: string) => ['records', 'daily-summary', from, to] as const,
   record: (id: string) => ['records', 'detail', id] as const,
+  blocks: (from: string, to: string) => ['records', 'network-blocks', from, to] as const,
+  masterDay: (masterId: string, date: string) => ['records', 'master-day', masterId, date] as const,
 };
+
+/**
+ * Записи мастеров этого салона в других филиалах (серые блоки «місто / район» с дорогой).
+ * Ключ под `records`: события записи и `master.busy_changed` из другого филиала сбрасывают его.
+ */
+export const networkBlocksQueryOptions = (from: string, to: string) =>
+  queryOptions({
+    queryKey: calendarKeys.blocks(from, to),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/api/admin/v1/network/blocks', {
+          params: { query: { dateFrom: from, dateTo: to } },
+          signal,
+        }),
+      ).data,
+    placeholderData: keepPreviousData,
+  });
+
+/** Режим «Майстер у всіх філіях»: все записи мастера за день одной лентой. */
+export const masterDayQueryOptions = (masterId: string, date: string) =>
+  queryOptions({
+    queryKey: calendarKeys.masterDay(masterId, date),
+    queryFn: async ({ signal }) =>
+      unwrap(
+        await api.GET('/api/admin/v1/network/masters/{master_id}/day', {
+          params: { path: { master_id: masterId }, query: { date } },
+          signal,
+        }),
+      ).data,
+    placeholderData: keepPreviousData,
+  });
 
 /** Графики мастеров на дни `[from, to]` включительно: колонки, цвета, рабочие окна. */
 export const scheduleQueryOptions = (from: string, to: string) =>

@@ -7,6 +7,7 @@ import { changedFields } from './salon';
 
 const salon: Schema<'SalonInfoOut'> = {
   name: 'Adelante',
+  shortLabel: null,
   legalName: null,
   city: 'Київ',
   address: 'вул. Хрещатик, 1',

@@ -10,7 +10,8 @@ export type Step = (typeof STEPS)[number];
  * ссылкой можно поделиться, «назад» в браузере работает.
  */
 export const calendarSearchSchema = z.object({
-  view: z.enum(['day', 'week', 'month']).default('day'),
+  /** `branches` — «Майстер у філіях»: все записи одного мастера за день по всем филиалам. */
+  view: z.enum(['day', 'week', 'month', 'branches']).default('day'),
   /** День в поясе салона; нет — сегодня. */
   date: day.optional(),
   step: z.union([z.literal(5), z.literal(15), z.literal(30), z.literal(60)]).default(30),
@@ -18,6 +19,8 @@ export const calendarSearchSchema = z.object({
   staff: z.enum(['all', 'working']).default('all'),
   /** Скрытые колонки мастеров (по умолчанию видны все). */
   hide: z.array(z.string()).optional(),
+  /** Мастер для вида «Майстер у філіях». */
+  masterId: z.string().optional(),
   /** Открытая карточка записи. */
   recordId: z.string().optional(),
   /** Открыть «Новий запис» (кнопка в меню, `Alt+N`). */

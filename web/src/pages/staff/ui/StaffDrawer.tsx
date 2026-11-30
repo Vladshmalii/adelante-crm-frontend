@@ -9,6 +9,7 @@ import { formatDate, formatMoney, formatPhone, genderLabels, roleLabels } from '
 import { staffMemberQueryOptions } from '../api/staff.queries';
 import { staffFullName, statusLabels, statusSingular } from '../model/labels';
 import { canManage } from '../model/rules';
+import { MasterTravel } from './MasterTravel';
 
 type Staff = Schema<'StaffOut'>;
 
@@ -136,6 +137,7 @@ export function StaffDrawer({ staffId, onClose, onEdit }: StaffDrawerProps) {
           ]}
         />
       )}
+      {staff?.role === 'master' && <MasterTravel masterId={staff.id} />}
     </Drawer>
   );
 }

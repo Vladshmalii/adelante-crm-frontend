@@ -1,6 +1,6 @@
 # ТЗ: мастер в нескольких филиалах (2026-11-30)
 
-Статус: **в работе** (ветка `feat/multi-branch-masters`, ворктри `D:/work/adelante-crm-multibranch`). Исходное ТЗ заказчика — от 28.11.2026 («ТЗ: мастер в
+Статус: **реализовано 2026-11-30** (ветка `feat/multi-branch-masters`). Тесты — `tests/test_multi_branch.py`. Исходное ТЗ заказчика — от 28.11.2026 («ТЗ: мастер в
 нескольких филиалах (Adelante)», раздел 2). Раздел 3 (сервис-мост к Altegio) **не делаем** —
 вопрос заказчику в конце документа.
 
@@ -74,10 +74,12 @@ advisory-локи действуют в пределах одной базы, д
 Сетевой лок по мастеру берётся **в Master DB** (она одна на все салоны):
 
 1. Отдельное соединение к Master DB (не `master_session` запроса — в booking она коммитится
-   раньше, создавая клиента), `BEGIN`, `pg_advisory_xact_lock(hash(master_id))`.
+   раньше, создавая клиента), `BEGIN`, `pg_advisory_xact_lock(hash(master_id))`. Соединение
+   открывается лениво — только когда запросу нужен лок.
 2. Под локом: чтение занятости из шардов всех активных салонов мастера (`registry.get_sessionmaker`),
    проверка правила, вставка/изменение записи в своём шарде, **commit шарда**.
-3. Commit/закрытие соединения с локом.
+3. Commit/закрытие соединения с локом. Порядок гарантирует FastAPI: зависимость шард-сессии
+   зависит от зависимости лока, поэтому закрывается раньше (сначала коммит шарда, потом лок).
 
 Шардовый лок в `create_record` остаётся — он дешёвый и ничему не мешает. Лок берётся для любой
 мутации, которая меняет время или мастера записи, а также для восстановления отменённой записи.
@@ -109,78 +111,100 @@ advisory-локи действуют в пределах одной базы, д
 
 ## Сервис занятости
 
-`app/services/network_busy.py`:
+`app/services/network.py`:
 
-- `master_salons_active(master_session, master_id) -> list[salon_id]`;
-- `foreign_busy(master_id, own_salon_id, start, end) -> list[ForeignBusy]` — записи мастера из
-  других шардов: `salon_id, short_label, record_id, start_at, end_at, travel_before, travel_after,
-  travel_waived`;
-- интеграция в `slots._load`: в `_MasterCalendar.busy` добавляются интервалы
-  `[start − travel; end + travel)` из `foreign_busy` — дальше `free_slots`, `free_days`,
-  `fits` работают без изменений;
-- `check_cross_branch(...)` — для мутаций записей, возвращает список конфликтов.
+- `master_branches(master_session, master_id, exclude=)` — активные салоны мастера;
+- `travel_minutes(...)` — дорога до каждого филиала (мастер → пара → 15);
+- `Network.foreign_records(master_ids, start, end, strict=)` — записи мастеров в других шардах
+  (с подписью филиала и дорогой); `strict` — недоступный шард: `BranchUnavailable`, иначе
+  пропускается;
+- `Network.busy_for_days(...)` — для `slots._load`: интервалы `[start − travel; end + travel)`
+  добавляются в `_MasterCalendar.busy`, дальше `free_slots` и `free_days` работают как раньше;
+- `NetworkLock` — сетевой лок (зависимость шард-сессии, см. «Защита от гонки»);
+- `records.check_network(...)` — лок + проверка для мутаций записей.
 
 Чтение шардов — параллельно (`asyncio.gather`), по одному запросу на шард на весь период.
 
 ## Admin API
 
+Роутер `app/api/admin/network.py` (prefix `/network`) + доработки записей и отчётов.
+
 | Метод | Что |
 | --- | --- |
-| `POST /records`, `PATCH /records/{id}` | Новые поля `confirmCrossBranch`, `travelWaived`. Ошибка `409 cross_branch_conflict`, `details: [{salonId, salonLabel, recordId, startAt, endAt, travelMinutes}]` |
-| `GET /calendar/foreign-blocks?date=&masterIds=` | Блоки других филиалов для мастеров текущего салона на день: `masterId, salonId, salonLabel, recordId, startAt, endAt, travelBefore, travelAfter`. Без клиента и услуги |
-| `GET /masters/{id}/network-day?date=` | Режим календаря «мастер по всем филиалам»: записи всех филиалов с `salonId, salonLabel`; поля клиента и услуги — только для салонов, к которым у пользователя есть доступ (`salon_ids` в JWT), иначе только время |
-| `GET/PUT /settings/travel-times`, `.../masters/{id}/travel-overrides` | Настройки дороги (суперюзер) |
-| `POST /staff/merge` | Склейка мастеров: `{sourceId, targetId}` (суперюзер) |
-| `POST /staff/{id}/attach` | Добавить существующего мастера другого филиала в текущий салон (создаёт `master_salons` и профиль) |
-| `GET/PUT /services/{id}/links` | Связанные услуги других филиалов |
-| `GET /reports/payroll?dateFrom&dateTo` | Зарплата мастеров текущего салона: по каждому — строки по всем его филиалам (визиты, выручка за услуги, % и сумма к выплате) и итог (суперюзер) |
+| `POST /records`, `PATCH /records/{id}`, `POST /records/{id}/status` | Поля `travelWaived` (создание, изменение) и `confirmCrossBranch` (необязательный). Ошибка `409 cross_branch_conflict`, `details.conflicts: [{salonId, salonLabel, recordId, startAt, endAt, travelMinutes}]`; `409 cross_branch_unavailable` — шард другого филиала недоступен (с подтверждением можно сохранить). Статус проверяется, когда отменённая или «не прийшов» запись снова занимает время |
+| `GET /network/blocks?dateFrom=&dateTo=&masterIds=` | Записи мастеров текущего салона в других филиалах за период (до 31 дня): `masterId, salonId, salonName, salonLabel, recordId, startAt, endAt, travelMinutes, canOpen`. Без клиента и услуги. Мастер видит только себя |
+| `GET /network/masters/{id}/day?date=` | Режим «Майстер у філіях»: записи мастера во всех филиалах за день, `branches` для легенды; клиент и услуги — только где есть доступ (`canOpen`). Недоступный филиал пропускается |
+| `GET /network/branches` | Доступные пользователю салоны с короткими подписями |
+| `GET /network/travel-times`, `PUT` (суперюзер) | Дорога от текущего салона до остальных; `minutes: null` — сброс к 15 |
+| `GET /network/masters/{id}/travel`, `PUT` (суперюзер) | Своё время мастера до других его филиалов |
+| `GET /network/masters/candidates?q=` | Мастера других доступных салонов, которых ещё нет в текущем |
+| `POST /network/masters/{id}/attach` | Мастер другого филиала начинает работать и в текущем: `master_salons` + профиль (условия — как в его первом филиале; комиссию задаёт только суперюзер) |
+| `POST /network/masters/merge` (суперюзер) | Склейка: `{sourceId, targetId}` → `{targetId, salons, records}`; `409 merge_failed` |
+| `GET /network/branches/{id}/services` | Активные услуги другого филиала (выбор для связки) |
+| `GET/PUT /network/services/{id}/links` | Та же услуга в других филиалах; `PUT {links: [{salonId, serviceId}]}` задаёт группу целиком, пусто — отвязать |
+| `GET /reports/payroll?dateFrom&dateTo` (суперюзер) | Зарплата мастеров текущего салона по их филиалам и итог |
 
-Ссылка из блока: фронт переключает `X-Salon-Id` на `salonId` и открывает `recordId`. Если
-у администратора нет доступа к тому филиалу — блок без ссылки.
+Ссылка из блока: фронт переключает салон (`useSwitchSalon`) и открывает `?recordId=` в Розкладі.
+Нет доступа к тому филиалу — блок без ссылки (`canOpen: false`).
 
-Аудит: при `confirmCrossBranch` — `write_audit` в шарде своего салона с пометкой
-`cross_branch_override` и списком конфликтов; `travelWaived` — обычным diff-полем.
+Аудит: подтверждённый конфликт — `details.crossBranchOverride: [null, конфликты]` в журнале
+записи (шард своего салона); `travelWaived` — обычным diff-полем.
 
 ## WebSocket
 
-Сейчас событие записи уходит в `salon:{own}:events`. Добавить: при создании/переносе/отмене/смене
-мастера воркер outbox публикует `master_busy_changed {masterId, date}` в каналы **всех** активных
-салонов мастера (и старого мастера при смене). Фронт по нему перезапрашивает `foreign-blocks`.
+Воркер (`notify_web`) после события записи публикует `master.busy_changed
+{master_ids, dates, source_salon_id}` в каналы **других** активных салонов мастера (и прежнего
+мастера при передаче записи). WS-сервис отдаёт его администраторам и самому мастеру. Фронт по нему
+сбрасывает ключи `['records']` — блоки и лента «Майстер у філіях» перечитываются.
 
 ## Онлайн-запись
 
 - Свободные слоты учитывают другие филиалы автоматически (через `slots._load`).
-- «Любой филиал»: клиент выбрал филиал A, услугу и мастера →
-  `GET /api/booking/{slug}/network-slots?serviceId=&masterId=&date=` — слоты в A и в других
-  филиалах мастера, где есть **связанная** услуга: `salonSlug`, `salonName`, `address`,
-  `serviceId` и `price` того филиала. Создание — обычный `POST /api/booking/{salonSlug}/records`
-  выбранного филиала с его `serviceId`. Нет связки — только свой филиал.
-- То же для календаря дней: `GET /api/booking/{slug}/network-availability`.
+- Клиент выбрал филиал A, услугу и конкретного мастера → `GET /api/booking/{slug}/network-slots
+  ?service_id=&master_id=&date=` — слоты в A и в других филиалах мастера, где есть **связанная**
+  услуга, которую он делает: `salon {slug, name, short_label, address}`, `service_id`, `price`,
+  `duration_minutes`, `slots`. Дни — `GET /api/booking/{slug}/network-availability`.
+- Время в другом филиале ведёт на страницу записи того филиала сразу к шагу «Ваші дані» (его
+  услуга и цена); создание — обычный `POST /api/booking/{salonSlug}/records`. «Будь-який
+  майстер» — как раньше, только свой филиал.
 
 ## Склейка мастеров
 
-После импорта Altegio у одного человека два `Master`. `POST /masters/merge`:
+После импорта Altegio у одного человека два `Master`. `POST /network/masters/merge`
+(`app/services/master_merge.py`):
 
-1. в Master DB: `master_salons` source → target, перенос ссылок (аккаунты, транзакции, Telegram,
-   логин — если у target пусто), source — soft-delete с `merged_into_id`;
-2. в каждом шарде: `UPDATE records/record_services/service_masters/staff_profiles/staff_shifts/...
-   SET master_id = target`, `external_refs.internal_id` → target;
-3. идемпотентно, шард за шардом; при сбое — повторный запуск дочищает.
+1. шарды салонов source, по одному: `records.master_id` (+ снапшот имени), `records.created_by`,
+   `reviews`, `service_masters`, `staff_shifts`, `staff_profiles`, `external_refs` (entity
+   `master`) → target; запись в журнал;
+2. Master DB: `master_salons` source → target, переопределения дороги source удаляются,
+   `account_transactions.staff_id`, пустые поля анкеты, email/пароль/Telegram — если у target
+   пусто; source — `is_active=false`, `merged_into_id`.
 
-Конфликты: в одном шарде есть профили у обоих (мастер раньше работал в том же филиале под двумя
-профилями) — `409`, решается вручную.
+Повторный запуск после сбоя дочищает. Оба профиля в одном салоне — `409`, решается вручную.
 
 ## Фронтенд
 
-- Календарь: серые блоки «город/район» в колонке мастера (время + дорога штриховкой), клик —
-  поповер со ссылкой в другой филиал.
-- Диалог при `cross_branch_conflict`: список конфликтов, «Записать всё равно», галочка «Сократить
-  дорогу».
-- Режим календаря «Мастер по всем филиалам»: выбор мастера → одна лента дня, записи с цветом/меткой
-  филиала.
-- Настройки: короткие подписи и адреса салонов, время дороги, переопределения для мастеров.
-- Персонал: «Объединить с…».
-- Booking: выбор мастера → «любой филиал», слоты с адресом.
+- Розклад, «День» и «Тиждень»: серые блоки «місто 10:00–11:00» в колонке мастера (дорога —
+  штриховкой до и после), по клику — подробности и «Перейти до запису» в тот филиал.
+- Диалог при `cross_branch_conflict` (создание, редактирование, перетаскивание, растягивание,
+  смена статуса): список конфликтов, «Записати все одно». В форме записи — предупреждение о
+  занятости в другом филиале и галочка «Скоротити дорогу» (если у мастера есть записи там).
+- Вид Розкладу «Майстер у філіях»: выбор мастера (мастеру — он сам), одна лента дня, цвет —
+  филиал.
+- Налаштування: «Коротка назва філії» во вкладке «Салон», вкладка «Філії» — время на дорогу.
+- Персонал: «Майстер з іншої філії», «Об’єднати з профілем іншої філії» (суперюзер), в карточке
+  мастера — «Інші філії майстра» со своим временем на дорогу.
+- Послуги: «Та сама послуга в інших філіях» в форме услуги.
+- Звіти: «Зарплата майстрів по філіях» (суперюзер).
+- Онлайн-запись: при выбранном мастере — дни и время во всех его филиалах.
+
+## Выкатка
+
+1. `salonctl migrate master` (новые таблицы, `masters.merged_into_id`), `salonctl migrate shards`
+   (`records.travel_waived`) — только расширение схемы, можно до кода.
+2. api, worker, ws — новым кодом; фронтенд.
+3. Суперюзер: короткие подписи филиалов («Налаштування → Салон»), время на дорогу («Філії»),
+   склейка раздвоенных мастеров или «Майстер з іншої філії», связки услуг для онлайн-записи.
 
 ## Этапы
 
@@ -192,7 +216,7 @@ advisory-локи действуют в пределах одной базы, д
 4. Журнал: `foreign-blocks`, WS `master_busy_changed`, диалог конфликта, режим «мастер по всем
    филиалам».
 5. Онлайн-запись «любой филиал».
-6. Отчёт по мастеру по филиалам и суммой (зависит от открытого вопроса ниже).
+6. Отчёт по мастеру по филиалам и суммой.
 
 ## Зарплата мастера
 

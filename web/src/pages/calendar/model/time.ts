@@ -26,7 +26,7 @@ export function monthGrid(date: string): [string, string] {
 
 /** Дни (включительно), которые показывает вид. */
 export function viewRange(view: CalendarView, date: string): [string, string] {
-  if (view === 'day') return [date, date];
+  if (view === 'day' || view === 'branches') return [date, date];
   if (view === 'week') {
     const days = weekDays(date);
     return [days[0] ?? date, days[6] ?? date];
@@ -37,7 +37,7 @@ export function viewRange(view: CalendarView, date: string): [string, string] {
 /** Сдвиг даты стрелками «←/→» на шаг вида. */
 export const shiftDate = (view: CalendarView, date: string, dir: -1 | 1) =>
   asDay(date)
-    .add(dir, view === 'day' ? 'day' : view === 'week' ? 'week' : 'month')
+    .add(dir, view === 'day' || view === 'branches' ? 'day' : view === 'week' ? 'week' : 'month')
     .format('YYYY-MM-DD');
 
 /** Момент (ISO) → минуты от полуночи дня в поясе салона. */
