@@ -34,6 +34,7 @@ from app.models.master import (
     ordered_pair,
 )
 from app.models.shard import AuditAction, Record, RecordStatus, StaffProfile, StaffStatus
+from app.services import master_merge
 from app.services.audit import write_audit
 from app.services.network import (
     BRANCH_ERRORS,
@@ -579,4 +580,45 @@ async def master_day(
         data=MasterDayOut(
             master_id=master.id, master_name=master.full_name, branches=branches, records=records
         )
+    )
+
+
+# --- Склейка мастеров ----------------------------------------------------------------
+
+
+class MergeIn(ApiModel):
+    # Профиль, который исчезнет (всё переносится на target)
+    source_id: uuid.UUID
+    target_id: uuid.UUID
+
+
+class MergeOut(ApiModel):
+    target_id: uuid.UUID
+    salons: list[uuid.UUID]
+    records: int
+
+
+@router.post("/masters/merge", response_model=Envelope[MergeOut])
+async def merge_masters(
+    body: MergeIn,
+    request: Request,
+    user: SuperUser,
+    author: CurrentAuthor,
+    master_session: MasterSession,
+) -> Envelope[MergeOut]:
+    """Один человек — два профиля (например, после импорта из Altegio): объединить."""
+    try:
+        result = await master_merge.merge_masters(
+            registry=request.app.state.engine_registry,
+            master_session=master_session,
+            source_id=body.source_id,
+            target_id=body.target_id,
+            allowed_salons=user.salon_ids,
+            author_id=author.id,
+            author_name=author.name,
+        )
+    except master_merge.MergeError as exc:
+        raise ApiError(409, str(exc), code="merge_failed")
+    return Envelope(
+        data=MergeOut(target_id=body.target_id, salons=result.salons, records=result.records)
     )

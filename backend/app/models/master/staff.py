@@ -106,6 +106,8 @@ class Master(PersonNameMixin, ContactsMixin, MasterBase):
 
     is_active: Mapped[bool] = mapped_column(default=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Профиль склеен с другим (один человек в нескольких филиалах) — сюда перенесено всё
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     salons: Mapped[list[Salon]] = relationship(secondary=master_salons, lazy="selectin")

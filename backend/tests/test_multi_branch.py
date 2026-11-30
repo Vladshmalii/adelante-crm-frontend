@@ -385,3 +385,83 @@ def test_busy_changed_event_for_other_branches(w: World) -> None:
     assert extra["payload"]["dates"] == [str(DAY)]
     envelope["event_type"] = "review.created"
     assert _busy_changed_envelopes(envelope) == []
+
+
+def test_merge_masters(w: World) -> None:
+    # Как после импорта Altegio: один человек — профиль в каждом филиале
+    target, _ = w.a.create_staff(firstName="Марія", lastName="К.")
+    source, _ = w.b.create_staff(firstName="Марія", phone="+380671112233")
+    setup_shifts(
+        w.b, [source["id"]], DAY, DAY, start="09:00", end="20:00", break_start=None, break_end=None
+    )
+    setup_shifts(
+        w.a, [target["id"]], DAY, DAY, start="09:00", end="20:00", break_start=None, break_end=None
+    )
+    svc = w.api.post(
+        "/services",
+        token=w.su,
+        salon=w.b.id,
+        expect=201,
+        json={
+            "name": "Фарбування",
+            "price": 900,
+            "durationMinutes": 60,
+            "masterIds": [source["id"]],
+        },
+    )
+    rec = w.api.post(
+        "/records",
+        token=w.su,
+        salon=w.b.id,
+        expect=201,
+        json={
+            "newClient": {"name": "К", "phone": phone()},
+            "masterId": source["id"],
+            "serviceIds": [svc["id"]],
+            "startAt": at(10),
+        },
+    )
+
+    # Оба профиля в одном салоне — нельзя
+    response = w.raw(
+        "POST",
+        "/network/masters/merge",
+        w.a,
+        json={"sourceId": target["id"], "targetId": w.master["id"]},
+    )
+    assert response.status_code == 409 and response.json()["code"] == "merge_failed"
+
+    result = w.api.post(
+        "/network/masters/merge",
+        token=w.su,
+        salon=w.a.id,
+        json={"sourceId": source["id"], "targetId": target["id"]},
+    )
+    assert result["salons"] == [w.b.id] and result["records"] == 1
+
+    # Запись, смена и услуга в «місті» теперь у target; source исчез из персонала
+    moved = w.api.get(f"/records/{rec['id']}", token=w.su, salon=w.b.id)
+    assert moved["master"]["id"] == target["id"]
+    staff_b = {s["id"] for s in w.api.get("/staff", token=w.su, salon=w.b.id)}
+    assert target["id"] in staff_b and source["id"] not in staff_b
+    profile = w.api.get(f"/staff/{target['id']}", token=w.su, salon=w.a.id)
+    assert profile["phone"] == target["phone"]  # своё не перетирается
+    # Запись в «місті» закрывает время target в «районі»
+    blocks = w.api.get(f"/network/blocks?dateFrom={DAY}", token=w.su, salon=w.a.id)
+    assert any(b["recordId"] == rec["id"] and b["masterId"] == target["id"] for b in blocks)
+    slots = w.api.get(
+        f"/masters/{target['id']}/slots?date={DAY}&serviceIds={svc['id']}",
+        token=w.su,
+        salon=w.b.id,
+    )
+    assert "10:00" not in {s["label"] for s in slots}
+
+    # Повторно — source уже склеен
+    response = w.raw(
+        "POST",
+        "/network/masters/merge",
+        w.a,
+        json={"sourceId": source["id"], "targetId": target["id"]},
+    )
+    assert response.status_code == 409
+    w.cancel(w.b, rec["id"])
