@@ -20,6 +20,14 @@ const keys = {
 
 const path = (slug: string) => ({ salon_slug: slug });
 
+/** Салоны сети для первой страницы `/booking`: адрес, телефон, график. */
+export const salonsQueryOptions = () =>
+  queryOptions({
+    queryKey: ['booking', 'salons'] as const,
+    queryFn: async ({ signal }) => unwrap(await publicApi.GET('/api/booking/salons', { signal })),
+    staleTime: 5 * 60_000,
+  });
+
 export const salonQueryOptions = (slug: string) =>
   queryOptions({
     queryKey: keys.salon(slug),

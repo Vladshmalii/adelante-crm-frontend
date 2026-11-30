@@ -8,12 +8,11 @@ import {
   SendOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Button, Space, Typography } from 'antd';
+import { Button, Space, theme, Typography } from 'antd';
 
 import type { Schema } from '@/shared/api';
 import { env } from '@/shared/config';
 import { formatMoney, formatPhone, saveBlob } from '@/shared/lib';
-import { lightPalette, withAlpha } from '@/shared/theme';
 
 import { buildIcs, visitDate, visitTime } from '../model/booking';
 import { BookingCard } from './BookingShell';
@@ -30,6 +29,7 @@ interface SuccessViewProps {
 
 /** «Запис підтверджено!»: детали, контакты салона, календарь и напоминания в Telegram. */
 export function SuccessView({ booking, salon, onNewBooking }: SuccessViewProps) {
+  const { token } = theme.useToken();
   const address = [salon.city, salon.address].filter(Boolean).join(', ');
 
   const addToCalendar = () => {
@@ -52,9 +52,8 @@ export function SuccessView({ booking, salon, onNewBooking }: SuccessViewProps) 
           height: 72,
           borderRadius: '50%',
           margin: '0 auto 16px',
-          // bg-success/20, иконка text-success
-          background: withAlpha(lightPalette.success, 0.2),
-          color: lightPalette.success,
+          background: token.colorSuccessBg,
+          color: token.colorSuccess,
           fontSize: 32,
           display: 'flex',
           alignItems: 'center',
@@ -76,8 +75,8 @@ export function SuccessView({ booking, salon, onNewBooking }: SuccessViewProps) 
           maxWidth: 420,
           margin: '0 auto',
           padding: '8px 16px',
-          borderRadius: 16,
-          background: withAlpha(lightPalette.muted, 0.6),
+          borderRadius: token.borderRadiusLG,
+          background: token.colorFillQuaternary,
         }}
       >
         <SummaryRow icon={<ScissorOutlined />} label="Послуга">

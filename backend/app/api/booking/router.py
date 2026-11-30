@@ -78,6 +78,8 @@ class SalonOut(BaseModel):
     name: str
     slug: str
     timezone: str
+    # «місто» / «район» — короткая подпись филиала
+    short_label: str | None = None
     city: str | None = None
     address: str | None = None
     phone: str | None = None

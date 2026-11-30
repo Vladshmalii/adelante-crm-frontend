@@ -1,9 +1,8 @@
 import { TeamOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Avatar, Col, Empty, Row, Spin, Typography } from 'antd';
+import { Avatar, Col, Empty, Row, Spin, theme, Typography } from 'antd';
 
 import type { Schema } from '@/shared/api';
-import { lightPalette, withAlpha } from '@/shared/theme';
 import { QueryErrorAlert } from '@/shared/ui';
 
 import { mastersQueryOptions } from '../api/booking.api';
@@ -21,6 +20,12 @@ interface MasterStepProps {
 
 /** Шаг 2: «Будь-який майстер» (бекенд назначит свободного) или конкретный мастер. */
 export function MasterStep({ slug, service, selectedId, onSelect }: MasterStepProps) {
+  const { token } = theme.useToken();
+  const avatarStyle = {
+    background: token.colorPrimaryBg,
+    color: token.colorPrimaryText,
+    flex: 'none',
+  };
   const { data = [], isPending, error, refetch } = useQuery(mastersQueryOptions(slug, service.id));
 
   return (
@@ -77,13 +82,6 @@ export function MasterStep({ slug, service, selectedId, onSelect }: MasterStepPr
     </>
   );
 }
-
-// bg-gradient-to-br from-primary/20 to-primary/5, иконка text-primary
-const avatarStyle = {
-  background: `linear-gradient(to bottom right, ${withAlpha(lightPalette.primary, 0.2)}, ${withAlpha(lightPalette.primary, 0.05)})`,
-  color: lightPalette.primaryText,
-  flex: 'none',
-};
 
 function MasterInfo({
   avatar,

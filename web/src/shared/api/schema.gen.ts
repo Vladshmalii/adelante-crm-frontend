@@ -3154,6 +3154,8 @@ export interface components {
             schedule?: {
                 [key: string]: components["schemas"]["SalonDayOut"];
             } | null;
+            /** Short Label */
+            short_label?: string | null;
             /** Slug */
             slug: string;
             /** Timezone */
@@ -7141,6 +7143,15 @@ export interface components {
             /** Open */
             open: string | null;
         };
+        /** SalonDayItemOut */
+        SalonDayItemOut: {
+            /** End */
+            end: string | null;
+            /** Is Work Day */
+            is_work_day: boolean;
+            /** Start */
+            start: string | null;
+        };
         /** SalonDayOut */
         SalonDayOut: {
             /** End */
@@ -7221,8 +7232,20 @@ export interface components {
         };
         /** SalonListItemOut */
         SalonListItemOut: {
+            /** Address */
+            address?: string | null;
+            /** City */
+            city?: string | null;
             /** Name */
             name: string;
+            /** Phone */
+            phone?: string | null;
+            /** Schedule */
+            schedule?: {
+                [key: string]: components["schemas"]["SalonDayItemOut"];
+            } | null;
+            /** Short Label */
+            short_label?: string | null;
             /** Slug */
             slug: string;
         };

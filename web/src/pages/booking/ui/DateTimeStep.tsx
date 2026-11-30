@@ -1,13 +1,12 @@
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Button, Calendar, Col, Empty, Flex, Row, Spin, Typography } from 'antd';
+import { Button, Calendar, Col, Empty, Flex, Row, Spin, theme, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 
 import type { Schema } from '@/shared/api';
 import { inSalonTz } from '@/shared/lib';
-import { lightPalette, withAlpha } from '@/shared/theme';
 import { QueryErrorAlert } from '@/shared/ui';
 
 import {
@@ -46,6 +45,7 @@ export function DateTimeStep({
   onDate,
   onSlot,
 }: DateTimeStepProps) {
+  const { token } = theme.useToken();
   const masterId = master === ANY_MASTER ? null : master;
   const today = inSalonTz(new Date()).format('YYYY-MM-DD');
   const lastDay = dayjs(today).add(HORIZON_DAYS, 'day');
@@ -82,8 +82,8 @@ export function DateTimeStep({
         <Col xs={24} md={12}>
           <div
             style={{
-              background: withAlpha(lightPalette.muted, 0.3),
-              borderRadius: 12,
+              background: token.colorFillQuaternary,
+              borderRadius: token.borderRadiusLG,
               padding: 12,
             }}
           >
@@ -215,6 +215,7 @@ function SlotGrid({
   selected?: string;
   onSelect: (slot: string) => void;
 }) {
+  const { token } = theme.useToken();
   return (
     <>
       {slotsByPart(all).map(([part, slots]) => (
@@ -235,7 +236,7 @@ function SlotGrid({
                 <Button
                   key={s.start_at}
                   type={active ? 'primary' : 'default'}
-                  style={active ? undefined : { borderColor: withAlpha(lightPalette.primary, 0.2) }}
+                  style={active ? undefined : { borderColor: token.colorBorder }}
                   onClick={() => {
                     onSelect(s.start_at);
                   }}

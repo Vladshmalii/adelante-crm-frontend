@@ -4,12 +4,11 @@ import {
   ScissorOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Typography } from 'antd';
+import { Alert, Button, theme, Typography } from 'antd';
 import type { ReactNode } from 'react';
 
 import type { Schema } from '@/shared/api';
 import { formatMoney, formatPhone } from '@/shared/lib';
-import { lightPalette, withAlpha } from '@/shared/theme';
 
 import { formatDuration, visitDate, visitTime } from '../model/booking';
 import { StepTitle } from './BookingShell';
@@ -35,6 +34,7 @@ export function SummaryRow({
   label: string;
   children: ReactNode;
 }) {
+  const { token } = theme.useToken();
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '10px 0' }}>
       <span
@@ -46,9 +46,8 @@ export function SummaryRow({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          // bg-primary/20, иконка text-primary
-          background: withAlpha(lightPalette.primary, 0.2),
-          color: lightPalette.primaryText,
+          background: token.colorPrimaryBg,
+          color: token.colorPrimaryText,
         }}
       >
         {icon}
@@ -72,6 +71,7 @@ export function ConfirmStep({
   loading,
   onConfirm,
 }: ConfirmStepProps) {
+  const { token } = theme.useToken();
   return (
     <>
       <StepTitle title="Підтвердження запису" subtitle="Перевірте деталі вашого запису" />
@@ -89,8 +89,8 @@ export function ConfirmStep({
       </SummaryRow>
       <div
         style={{
-          background: withAlpha(lightPalette.muted, 0.6),
-          borderRadius: 14,
+          background: token.colorFillQuaternary,
+          borderRadius: token.borderRadiusLG,
           padding: '12px 16px',
           margin: '12px 0 16px',
         }}
