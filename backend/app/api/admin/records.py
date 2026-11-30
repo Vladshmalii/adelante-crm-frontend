@@ -11,7 +11,7 @@ from decimal import Decimal
 from pathlib import Path as FsPath
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, UploadFile, status
 from pydantic import Field
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +21,7 @@ from app.api.admin.deps import CurrentAuthor, ensure_own_record
 from app.api.admin.inventory import ProductSaleIn
 from app.api.admin.services import CategoryRef
 from app.api.admin.subscriptions import SubscriptionSaleIn, SubscriptionUseIn, uses_map
+from app.api.errors import ApiError
 from app.api.schemas import ApiModel, Envelope, PersonRef, page_meta
 from app.api.security import AdminUser, CurrentUser, forbidden, require_salon_access
 from app.config import get_settings
@@ -45,7 +46,8 @@ from app.services import records as records_service
 from app.services import slots as slots_service
 from app.services import visits as visits_service
 from app.services.audit import diff_fields, write_audit
-from app.tenancy.deps import MasterSession, SalonId, TenantSession
+from app.services.network import network_from_request
+from app.tenancy.deps import MasterSession, NetworkLockDep, SalonId, TenantSession
 from app.timeutils import LocalDatetime, now_local, to_local
 
 router = APIRouter(tags=["records"], dependencies=[Depends(require_salon_access)])
@@ -116,6 +118,8 @@ class RecordOut(ApiModel):
     # Запись мастера не помещается целиком в его смену этого дня (или смены нет).
     # Только для отображения: запись вне смены из админки разрешена
     outside_shift: bool
+    # «Скоротити дорогу»: дорога до записей мастера в других філіях не учитывается
+    travel_waived: bool
 
 
 class HistoryItemOut(ApiModel):
@@ -267,6 +271,7 @@ def _record_out(record: Record, refs: _Refs) -> RecordOut:
         reminder_sent_at=record.reminder_sent_at,
         client_telegram_linked=record.client_id in refs.telegram_clients,
         outside_shift=refs.outside_shift(record),
+        travel_waived=record.travel_waived,
     )
 
 
@@ -374,6 +379,27 @@ class RecordCreateIn(ApiModel):
     visitor_name: str | None = None
     visitor_phone: str | None = None
     reminder_enabled: bool = True
+    # «Скоротити дорогу» и подтверждение записи поверх занятости в другом филиале
+    travel_waived: bool = False
+    confirm_cross_branch: bool = False
+
+
+def cross_branch_error(exc: records_service.RecordError) -> ApiError:
+    """409 для конфликта с другим филиалом — фронт показывает диалог подтверждения."""
+    if isinstance(exc, records_service.CrossBranchConflict):
+        return ApiError(
+            409,
+            str(exc),
+            code="cross_branch_conflict",
+            details={"conflicts": records_service.conflict_details(exc.conflicts)},
+        )
+    assert isinstance(exc, records_service.CrossBranchUnavailable)
+    return ApiError(
+        409,
+        str(exc),
+        code="cross_branch_unavailable",
+        details={"salonId": str(exc.salon_id)},
+    )
 
 
 @router.post("/records", response_model=Envelope[RecordOut], status_code=status.HTTP_201_CREATED)
@@ -382,7 +408,9 @@ async def create_record(
     user: CurrentUser,
     author: CurrentAuthor,
     salon_id: SalonId,
+    request: Request,
     master_session: MasterSession,
+    network_lock: NetworkLockDep,
     tenant_session: TenantSession,
 ) -> Envelope[RecordOut]:
     if body.source not in (RecordSource.ADMIN, RecordSource.PHONE, RecordSource.WALK_IN):
@@ -423,10 +451,14 @@ async def create_record(
                 visitor_name=body.visitor_name,
                 visitor_phone=body.visitor_phone,
                 reminder_enabled=body.reminder_enabled,
+                travel_waived=body.travel_waived,
+                confirm_cross_branch=body.confirm_cross_branch,
                 created_by=author.id,
                 created_by_name=author.name,
             ),
             source=body.source,
+            network=network_from_request(request, master_session, salon_id),
+            network_lock=network_lock,
         )
     except records_service.MasterUnavailable:
         raise HTTPException(422, "Майстра не знайдено, він неактивний або не працює в цьому салоні")
@@ -438,6 +470,8 @@ async def create_record(
         raise HTTPException(409, str(exc))
     except records_service.InvalidEnd as exc:
         raise HTTPException(422, str(exc))
+    except (records_service.CrossBranchConflict, records_service.CrossBranchUnavailable) as exc:
+        raise cross_branch_error(exc)
 
     return Envelope(data=await _one_out(tenant_session, master_session, record))
 
@@ -504,6 +538,9 @@ class RecordPatchIn(ApiModel):
     visitor_name: str | None = None
     visitor_phone: str | None = None
     reminder_enabled: bool | None = None
+    travel_waived: bool | None = None
+    # Сохранить, даже если время пересекается с записями мастера в другом филиале
+    confirm_cross_branch: bool = False
 
 
 PLAIN_PATCH_FIELDS = (
@@ -513,6 +550,7 @@ PLAIN_PATCH_FIELDS = (
     "visitor_name",
     "visitor_phone",
     "reminder_enabled",
+    "travel_waived",
 )
 
 
@@ -523,7 +561,9 @@ async def patch_record(
     user: CurrentUser,
     author: CurrentAuthor,
     salon_id: SalonId,
+    request: Request,
     master_session: MasterSession,
+    network_lock: NetworkLockDep,
     tenant_session: TenantSession,
 ) -> Envelope[RecordOut]:
     record = await _get_record(tenant_session, record_id, user)
@@ -590,11 +630,43 @@ async def patch_record(
             raise HTTPException(409, str(exc))
 
     plain = body.model_dump(include=set(PLAIN_PATCH_FIELDS), exclude_unset=True, by_alias=False)
-    if plain.get("reminder_enabled", False) is None:
-        raise HTTPException(422, "Поле reminderEnabled не можна очистити")
+    for flag, alias in (("reminder_enabled", "reminderEnabled"), ("travel_waived", "travelWaived")):
+        if plain.get(flag, False) is None:
+            raise HTTPException(422, f"Поле {alias} не можна очистити")
     changes.update(diff_fields(record, plain))
     for field, value in plain.items():
         setattr(record, field, value)
+
+    # Время или мастер изменились (или дорогу снова учитывают) — проверка других филиалов
+    timing_changed = bool({"master", "startAt", "endAt", "services"} & set(changes)) or (
+        "travel_waived" in changes and not record.travel_waived
+    )
+    if (
+        record.master_id is not None
+        and record.status in records_service.BUSY_STATUSES
+        and timing_changed
+    ):
+        await network_lock.lock(previous_master_id, record.master_id)
+        try:
+            overridden = await records_service.check_network(
+                network_from_request(request, master_session, salon_id),
+                network_lock,
+                record.master_id,
+                record.start_at,
+                record.end_at,
+                waived=record.travel_waived,
+                confirmed=body.confirm_cross_branch,
+            )
+        except (
+            records_service.CrossBranchConflict,
+            records_service.CrossBranchUnavailable,
+        ) as exc:
+            raise cross_branch_error(exc)
+        if overridden:
+            changes["crossBranchOverride"] = [
+                None,
+                records_service.conflict_details(overridden),
+            ]
 
     if changes:
         write_audit(
@@ -629,6 +701,8 @@ async def patch_record(
 
 class StatusIn(ApiModel):
     status: RecordStatus
+    # Восстановление отменённой записи поверх занятости мастера в другом филиале
+    confirm_cross_branch: bool = False
 
 
 @router.post("/records/{record_id}/status", response_model=Envelope[RecordOut])
@@ -638,7 +712,9 @@ async def set_status(
     user: CurrentUser,
     author: CurrentAuthor,
     salon_id: SalonId,
+    request: Request,
     master_session: MasterSession,
+    network_lock: NetworkLockDep,
     tenant_session: TenantSession,
 ) -> Envelope[RecordOut]:
     if body.status == RecordStatus.COMPLETED:
@@ -648,6 +724,30 @@ async def set_status(
         raise HTTPException(409, "Запис уже завершено")
     if record.status == body.status:
         return Envelope(data=await _one_out(tenant_session, master_session, record))
+
+    # Отменённая (или «не прийшов») запись снова занимает время — проверка других филиалов
+    if (
+        record.master_id is not None
+        and record.status not in records_service.BUSY_STATUSES
+        and body.status in records_service.BUSY_STATUSES
+    ):
+        try:
+            overridden = await records_service.check_network(
+                network_from_request(request, master_session, salon_id),
+                network_lock,
+                record.master_id,
+                record.start_at,
+                record.end_at,
+                waived=record.travel_waived,
+                confirmed=body.confirm_cross_branch,
+            )
+        except (
+            records_service.CrossBranchConflict,
+            records_service.CrossBranchUnavailable,
+        ) as exc:
+            raise cross_branch_error(exc)
+    else:
+        overridden = []
 
     old = record.status
     record.status = body.status
@@ -662,7 +762,14 @@ async def set_status(
         action=AuditAction.UPDATED,
         author_id=author.id,
         author_name=author.name,
-        details={"status": [old.value, body.status.value]},
+        details={
+            "status": [old.value, body.status.value],
+            **(
+                {"crossBranchOverride": [None, records_service.conflict_details(overridden)]}
+                if overridden
+                else {}
+            ),
+        },
     )
     records_service.emit_record_updated(
         tenant_session,
@@ -811,6 +918,9 @@ async def master_slots(
     master_id: uuid.UUID,
     day: Annotated[date_type, Query(alias="date")],
     user: CurrentUser,
+    request: Request,
+    salon_id: SalonId,
+    master_session: MasterSession,
     tenant_session: TenantSession,
     service_ids: Annotated[list[uuid.UUID], Query(alias="serviceIds", min_length=1)],
 ) -> Envelope[list[SlotOut]]:
@@ -827,6 +937,7 @@ async def master_slots(
         day=day,
         duration=records_service.total_duration(services),
         not_before=now_local() if day == now_local().date() else None,
+        network=network_from_request(request, master_session, salon_id),
     )
     return Envelope(data=[SlotOut(start_at=s.start_at, label=s.label) for s in slots])
 

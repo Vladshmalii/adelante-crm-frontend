@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.shard import Record, ShiftKind, StaffShift
+from app.services.network import Network
 from app.services.records import BUSY_STATUSES
 from app.timeutils import SALON_TZ, day_bounds
 
@@ -103,7 +104,11 @@ async def load_shifts(
 
 
 async def _load(
-    session: AsyncSession, master_id: uuid.UUID, first_day: date, last_day: date
+    session: AsyncSession,
+    master_id: uuid.UUID,
+    first_day: date,
+    last_day: date,
+    network: Network | None = None,
 ) -> _MasterCalendar:
     shifts = (await load_shifts(session, [master_id], first_day, last_day))[master_id]
     range_start, _ = day_bounds(first_day)
@@ -116,7 +121,11 @@ async def _load(
             Record.end_at > range_start,
         )
     )
-    return _MasterCalendar(shifts=shifts, busy=[(start, end) for start, end in rows.all()])
+    busy = [(start, end) for start, end in rows.all()]
+    # Записи мастера в других филиалах — с запасом на дорогу
+    if network is not None:
+        busy += await network.busy_for_days(master_id, first_day, last_day)
+    return _MasterCalendar(shifts=shifts, busy=busy)
 
 
 async def load_schedules(
@@ -134,8 +143,10 @@ async def free_slots(
     day: date,
     duration: timedelta,
     not_before: datetime | None = None,
+    network: Network | None = None,
 ) -> list[Slot]:
-    calendar = await _load(session, master_id, day, day)
+    """network — учитывать занятость мастера в других филиалах."""
+    calendar = await _load(session, master_id, day, day, network)
     return calendar.slots(day, duration, not_before)
 
 
@@ -147,9 +158,10 @@ async def free_days(
     last_day: date,
     duration: timedelta,
     not_before: datetime | None = None,
+    network: Network | None = None,
 ) -> set[date]:
     """Дни диапазона, в которых есть хотя бы один свободный слот."""
-    calendar = await _load(session, master_id, first_day, last_day)
+    calendar = await _load(session, master_id, first_day, last_day, network)
     days: set[date] = set()
     day = first_day
     while day <= last_day:

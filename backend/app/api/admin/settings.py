@@ -33,6 +33,7 @@ router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(
 class SalonInfoOut(ApiModel):
     name: str
     legal_name: str | None
+    short_label: str | None
     city: str | None
     address: str | None
     phone: str | None
@@ -49,6 +50,7 @@ class SalonInfoPatchIn(ApiModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     legal_name: str | None = Field(default=None, max_length=255)
+    short_label: str | None = Field(default=None, max_length=32)
     city: str | None = Field(default=None, max_length=128)
     address: str | None = Field(default=None, max_length=500)
     phone: str | None = Field(default=None, max_length=32)

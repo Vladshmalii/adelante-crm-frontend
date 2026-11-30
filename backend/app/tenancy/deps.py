@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException, Path, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.network import NetworkLock, get_network_lock
 from app.tenancy.registry import EngineRegistry, SalonNotFound, SalonSuspended
 
 SALON_HEADER = "X-Salon-Id"
@@ -56,9 +57,16 @@ async def _open_tenant_session(
             raise
 
 
+# Сетевой лок мастера (Master DB) должен отпускаться ПОСЛЕ коммита шард-сессии —
+# поэтому шард-сессия зависит от него: FastAPI закрывает зависимости в обратном
+# порядке, сначала коммит шарда, потом снятие лока. Соединение открывается лениво.
+NetworkLockDep = Annotated[NetworkLock, Depends(get_network_lock, scope="function")]
+
+
 async def get_tenant_session(
     salon_id: Annotated[UUID, Depends(get_salon_id)],
     registry: Annotated[EngineRegistry, Depends(get_registry)],
+    _network_lock: NetworkLockDep,
 ) -> AsyncIterator[AsyncSession]:
     async for session in _open_tenant_session(registry, salon_id):
         yield session
@@ -67,6 +75,7 @@ async def get_tenant_session(
 async def get_tenant_session_by_slug(
     salon_id: Annotated[UUID, Depends(get_salon_id_from_slug)],
     registry: Annotated[EngineRegistry, Depends(get_registry)],
+    _network_lock: NetworkLockDep,
 ) -> AsyncIterator[AsyncSession]:
     async for session in _open_tenant_session(registry, salon_id):
         yield session

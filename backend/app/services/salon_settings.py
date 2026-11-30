@@ -25,6 +25,8 @@ class SalonInfo(BaseModel):
     """Всё, кроме названия. Пустые поля — null."""
 
     legal_name: str | None = Field(default=None, max_length=255)
+    # Короткая подпись филиала в журнале другого филиала («місто», «район»)
+    short_label: str | None = Field(default=None, max_length=32)
     city: str | None = Field(default=None, max_length=128)
     address: str | None = Field(default=None, max_length=500)
     phone: str | None = Field(default=None, max_length=32)

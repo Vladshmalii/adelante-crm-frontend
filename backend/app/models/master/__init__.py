@@ -36,6 +36,13 @@ from app.models.master.loyalty import (
     LoyaltyDiscountLevel,
     loyalty_card_type_salons,
 )
+from app.models.master.network import (
+    DEFAULT_TRAVEL_MINUTES,
+    MasterTravelOverride,
+    SalonTravelTime,
+    ServiceLink,
+    ordered_pair,
+)
 from app.models.master.salon import Salon, SalonStatus
 from app.models.master.staff import (
     Administrator,
@@ -59,6 +66,7 @@ from app.models.master.subscription import (
 )
 
 __all__ = [
+    "DEFAULT_TRAVEL_MINUTES",
     "AccountKind",
     "AccountTransaction",
     "Administrator",
@@ -88,9 +96,12 @@ __all__ = [
     "LoyaltyCardVisit",
     "LoyaltyDiscountLevel",
     "Master",
+    "MasterTravelOverride",
     "ReminderChannel",
     "Salon",
     "SalonStatus",
+    "SalonTravelTime",
+    "ServiceLink",
     "Subscription",
     "SubscriptionActivationMode",
     "SubscriptionBalance",
@@ -107,4 +118,5 @@ __all__ = [
     "administrator_salons",
     "loyalty_card_type_salons",
     "master_salons",
+    "ordered_pair",
 ]

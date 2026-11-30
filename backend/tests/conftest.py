@@ -215,8 +215,7 @@ class Salon:
         return staff, self.api.login(email)
 
 
-@pytest.fixture(scope="module")
-def new_salon(api: Api) -> Salon:
+def _make_salon(api: Api) -> Salon:
     import cli
 
     slug = "s" + uuid.uuid4().hex[:8]
@@ -224,6 +223,19 @@ def new_salon(api: Api) -> Salon:
     cli.administrator_add_salon(SUPERUSER_EMAIL, salon=[slug])
     su = api.login(SUPERUSER_EMAIL)
     return Salon(id=api.salon_id(su, slug), slug=slug, su=su, api=api)
+
+
+@pytest.fixture(scope="module")
+def new_salon(api: Api) -> Salon:
+    return _make_salon(api)
+
+
+@pytest.fixture(scope="module")
+def second_salon(api: Api, new_salon: Salon) -> Salon:
+    """Второй салон модуля (филиал); токен суперюзера обновлён для обоих."""
+    salon = _make_salon(api)
+    new_salon.su = salon.su
+    return salon
 
 
 def phone() -> str:

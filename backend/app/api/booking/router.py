@@ -40,8 +40,9 @@ from app.notifications.outbox import REVIEW_CREATED, add_outbox_event
 from app.services import records as records_service
 from app.services import salon_settings
 from app.services import slots as slots_service
+from app.services.network import network_from_request
 from app.services.text import uk_sort_key
-from app.tenancy.deps import MasterSession, SalonIdBySlug, TenantSessionBySlug
+from app.tenancy.deps import MasterSession, NetworkLockDep, SalonIdBySlug, TenantSessionBySlug
 from app.timeutils import SALON_TZ_NAME, LocalDatetime, now_local, to_local
 
 router = APIRouter(prefix="/api/booking/{salon_slug}", tags=["booking"])
@@ -261,6 +262,7 @@ class SlotOut(BaseModel):
 
 @router.get("/slots", response_model=list[SlotOut])
 async def list_slots(
+    request: Request,
     salon_id: SalonIdBySlug,
     master_session: MasterSession,
     tenant_session: TenantSessionBySlug,
@@ -273,6 +275,7 @@ async def list_slots(
     if not first <= day <= last:
         return []
     masters = await _masters_for(master_session, tenant_session, salon_id, service_id, master_id)
+    network = network_from_request(request, master_session, salon_id)
 
     by_time: dict[datetime, SlotOut] = {}
     for master in masters:
@@ -282,6 +285,7 @@ async def list_slots(
             day=day,
             duration=timedelta(minutes=service.duration_minutes),
             not_before=datetime.now(UTC),
+            network=network,
         ):
             item = by_time.setdefault(
                 slot.start_at, SlotOut(start_at=slot.start_at, label=slot.label, master_ids=[])
@@ -297,6 +301,7 @@ class AvailabilityOut(BaseModel):
 
 @router.get("/availability", response_model=AvailabilityOut)
 async def availability(
+    request: Request,
     salon_id: SalonIdBySlug,
     master_session: MasterSession,
     tenant_session: TenantSessionBySlug,
@@ -316,6 +321,7 @@ async def availability(
         return AvailabilityOut(dates=[])
 
     masters = await _masters_for(master_session, tenant_session, salon_id, service_id, master_id)
+    network = network_from_request(request, master_session, salon_id)
     days: set[date] = set()
     for master in masters:
         days |= await slots_service.free_days(
@@ -325,6 +331,7 @@ async def availability(
             last_day=last,
             duration=timedelta(minutes=service.duration_minutes),
             not_before=datetime.now(UTC),
+            network=network,
         )
     return AvailabilityOut(dates=sorted(days))
 
@@ -385,6 +392,7 @@ async def create_booking(
     salon_slug: str,
     body: BookingCreate,
     salon_id: SalonIdBySlug,
+    network_lock: NetworkLockDep,
     tenant_session: TenantSessionBySlug,
     request: Request,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
@@ -449,6 +457,8 @@ async def create_booking(
                         ),
                         source=RecordSource.BOOKING,
                         check_slot=True,
+                        network=network_from_request(request, master_session, salon_id),
+                        network_lock=network_lock,
                     )
                     break
                 except records_service.SlotTaken:
@@ -468,6 +478,13 @@ async def create_booking(
         except records_service.ClientInactive:
             await master_session.rollback()
             raise HTTPException(422, "Онлайн-запис для цього клієнта недоступний")
+        except records_service.CrossBranchUnavailable:
+            # Не проверить занятость мастера в другом филиале — лучше не записать
+            await master_session.rollback()
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "Запис тимчасово недоступний, спробуйте пізніше",
+            )
         except Exception:
             await master_session.rollback()
             raise

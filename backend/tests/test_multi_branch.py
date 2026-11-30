@@ -1,0 +1,328 @@
+"""Мастер в нескольких филиалах (docs/multi-branch-masters.md): дорога, подтверждение,
+слоты, онлайн-запись и сетевой лок."""
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from tests.conftest import Api, Salon, phone, setup_shifts
+
+DAY = date.today() + timedelta(days=3)
+
+
+def at(hour: int, minute: int = 0, day: date = DAY) -> str:
+    return datetime(day.year, day.month, day.day, hour, minute).isoformat()
+
+
+@dataclass
+class World:
+    api: Api
+    su: str
+    a: Salon  # «район»
+    b: Salon  # «місто»
+    master: dict[str, Any]
+    local: dict[str, Any]  # мастер только филиала B
+    svc_a: dict[str, Any]
+    svc_b: dict[str, Any]
+
+    def record(
+        self, salon: Salon, hour: int, minute: int = 0, expect: int = 201, **extra: Any
+    ) -> Any:
+        svc = self.svc_a if salon is self.a else self.svc_b
+        return self.api.post(
+            "/records",
+            token=self.su,
+            salon=salon.id,
+            expect=expect,
+            json={
+                "newClient": {"name": "Клієнт", "phone": phone()},
+                "masterId": self.master["id"],
+                "serviceIds": [svc["id"]],
+                "startAt": at(hour, minute),
+                **extra,
+            },
+        )
+
+    def raw(self, method: str, path: str, salon: Salon, **kw: Any) -> Any:
+        return self.api.client.request(
+            method,
+            "/api/admin/v1" + path,
+            headers={"Authorization": f"Bearer {self.su}", "X-Salon-Id": salon.id},
+            **kw,
+        )
+
+    def slots(self, salon: Salon) -> list[str]:
+        svc = self.svc_a if salon is self.a else self.svc_b
+        return [
+            s["label"]
+            for s in self.api.get(
+                f"/slots?service_id={svc['id']}&date={DAY}&master_id={self.master['id']}",
+                prefix=f"/api/booking/{salon.slug}",
+            )
+        ]
+
+    def cancel(self, salon: Salon, record_id: str) -> None:
+        self.api.post(
+            f"/records/{record_id}/status",
+            token=self.su,
+            salon=salon.id,
+            json={"status": "cancelled"},
+        )
+
+
+@pytest.fixture(scope="module")
+def w(api: Api, new_salon: Salon, second_salon: Salon) -> World:
+    a, b = new_salon, second_salon
+    su = b.su
+
+    api.patch("/settings/salon", token=su, salon=a.id, json={"shortLabel": "район"})
+    api.patch("/settings/salon", token=su, salon=b.id, json={"shortLabel": "місто"})
+
+    master, _ = a.create_staff(firstName="Дар'я", commissionPercent=60)
+    local, _ = b.create_staff(firstName="Олена")
+    candidates = api.get("/network/masters/candidates", token=su, salon=b.id)
+    assert master["id"] in {c["id"] for c in candidates}
+    api.post(f"/network/masters/{master['id']}/attach", token=su, salon=b.id, expect=201, json={})
+    api.post(f"/network/masters/{master['id']}/attach", token=su, salon=b.id, expect=409, json={})
+
+    for salon in (a, b):
+        setup_shifts(
+            salon,
+            [master["id"]],
+            DAY,
+            DAY,
+            start="09:00",
+            end="20:00",
+            break_start=None,
+            break_end=None,
+        )
+    setup_shifts(
+        b, [local["id"]], DAY, DAY, start="09:00", end="20:00", break_start=None, break_end=None
+    )
+    svc_a = api.post(
+        "/services",
+        token=su,
+        salon=a.id,
+        expect=201,
+        json={"name": "Манікюр", "price": 500, "durationMinutes": 60, "masterIds": [master["id"]]},
+    )
+    svc_b = api.post(
+        "/services",
+        token=su,
+        salon=b.id,
+        expect=201,
+        json={
+            "name": "Манікюр",
+            "price": 550,
+            "durationMinutes": 60,
+            "masterIds": [master["id"], local["id"]],
+        },
+    )
+    return World(api, su, a, b, master, local, svc_a, svc_b)
+
+
+def test_travel_defaults_and_settings(w: World) -> None:
+    times = w.api.get("/network/travel-times", token=w.su, salon=w.a.id)
+    row = next(t for t in times if t["salonId"] == w.b.id)
+    assert row == {
+        "salonId": w.b.id,
+        "salonName": row["salonName"],
+        "minutes": 15,
+        "isDefault": True,
+    }
+    branches = {
+        b["id"]: b["label"] for b in w.api.get("/network/branches", token=w.su, salon=w.a.id)
+    }
+    assert branches[w.a.id] == "район" and branches[w.b.id] == "місто"
+
+
+def test_cross_branch_conflict_and_confirm(w: World) -> None:
+    rec = w.record(w.a, 10)  # 10:00–11:00 в «районі»
+
+    # 11:00 в «місті» — нужна дорога 15 минут
+    response = w.raw(
+        "POST",
+        "/records",
+        w.b,
+        json={
+            "newClient": {"name": "К", "phone": phone()},
+            "masterId": w.master["id"],
+            "serviceIds": [w.svc_b["id"]],
+            "startAt": at(11),
+        },
+    )
+    assert response.status_code == 409
+    body = response.json()
+    assert body["code"] == "cross_branch_conflict"
+    [conflict] = body["details"]["conflicts"]
+    assert conflict["recordId"] == rec["id"] and conflict["salonLabel"] == "район"
+    assert conflict["travelMinutes"] == 15
+
+    # 11:15 — уже можно; «скоротити дорогу» — можно и в 11:00
+    ok = w.record(w.b, 11, 15)
+    w.cancel(w.b, ok["id"])
+    waived = w.record(w.b, 11, travelWaived=True)
+    assert waived["travelWaived"] is True
+    w.cancel(w.b, waived["id"])
+
+    # Внутри записи — только с подтверждением, и это пишется в журнал
+    w.record(w.b, 10, 30, expect=409)
+    forced = w.record(w.b, 10, 30, confirmCrossBranch=True)
+    audit = w.api.get("/audit?entity=record&perPage=200", token=w.su, salon=w.b.id)
+    [created] = [i for i in audit if i["entityId"] == forced["id"]]
+    assert created["details"]["crossBranchOverride"][1][0]["recordId"] == rec["id"]
+    for r in (forced, rec):
+        w.cancel(w.b if r is forced else w.a, r["id"])
+
+
+def test_same_branch_back_to_back_and_other_master(w: World) -> None:
+    first = w.record(w.a, 12)
+    second = w.record(w.a, 13)  # встык в своём филиале — без дороги
+    # Другой мастер филиала B не затронут
+    w.api.post(
+        "/records",
+        token=w.su,
+        salon=w.b.id,
+        expect=201,
+        json={
+            "newClient": {"name": "К", "phone": phone()},
+            "masterId": w.local["id"],
+            "serviceIds": [w.svc_b["id"]],
+            "startAt": at(12),
+        },
+    )
+    for r in (first, second):
+        w.cancel(w.a, r["id"])
+
+
+def test_slots_reflect_other_branch_and_cancel_frees(w: World) -> None:
+    before = w.slots(w.b)
+    assert "14:00" in before and "16:00" in before
+    rec = w.record(w.a, 15)  # 15:00–16:00 → закрыто 14:45–16:15 в «місті»
+    after = w.slots(w.b)
+    assert "14:00" not in after  # 14:00–15:00 задевает дорогу
+    assert "13:45" in after
+    assert "16:00" not in after and "16:15" in after
+    # Сам филиал A не страдает от дороги
+    assert "16:00" in w.slots(w.a)
+
+    # Онлайн-запись в занятое с учётом дороги время — 409
+    w.api.post(
+        "/records",
+        prefix=f"/api/booking/{w.b.slug}",
+        expect=409,
+        json={
+            "master_id": w.master["id"],
+            "service_id": w.svc_b["id"],
+            "start_at": at(16),
+            "client_name": "Онлайн",
+            "client_phone": phone(),
+        },
+    )
+
+    w.cancel(w.a, rec["id"])
+    assert "14:00" in w.slots(w.b) and "16:00" in w.slots(w.b)
+
+    # Восстановление отменённой записи поверх занятости в другом филиале
+    blocker = w.record(w.b, 15)
+    response = w.raw("POST", f"/records/{rec['id']}/status", w.a, json={"status": "scheduled"})
+    assert response.status_code == 409 and response.json()["code"] == "cross_branch_conflict"
+    w.api.post(
+        f"/records/{rec['id']}/status",
+        token=w.su,
+        salon=w.a.id,
+        json={"status": "scheduled", "confirmCrossBranch": True},
+    )
+    for salon, r in ((w.a, rec), (w.b, blocker)):
+        w.cancel(salon, r["id"])
+
+
+def test_reschedule_checks_other_branch(w: World) -> None:
+    rec_a = w.record(w.a, 17)
+    rec_b = w.record(w.b, 9)
+    response = w.raw("PATCH", f"/records/{rec_b['id']}", w.b, json={"startAt": at(17, 30)})
+    assert response.status_code == 409
+    # Перенос с подтверждением + «скоротити дорогу» отдельно
+    response = w.raw("PATCH", f"/records/{rec_b['id']}", w.b, json={"startAt": at(18)})
+    assert response.status_code == 409  # 18:00 < 18:15
+    moved = w.api.patch(
+        f"/records/{rec_b['id']}",
+        token=w.su,
+        salon=w.b.id,
+        json={"startAt": at(18), "travelWaived": True},
+    )
+    assert moved["startAt"].startswith(str(DAY)) and moved["travelWaived"] is True
+    # Снять «скоротити дорогу» нельзя, пока конфликт
+    response = w.raw("PATCH", f"/records/{rec_b['id']}", w.b, json={"travelWaived": False})
+    assert response.status_code == 409
+    for salon, r in ((w.a, rec_a), (w.b, rec_b)):
+        w.cancel(salon, r["id"])
+
+
+def test_travel_settings_change_rule(w: World) -> None:
+    w.api.call(
+        "PUT",
+        "/network/travel-times",
+        token=w.su,
+        salon=w.a.id,
+        json={"items": [{"salonId": w.b.id, "minutes": 30}]},
+    )
+    rec = w.record(w.a, 10)
+    w.record(w.b, 11, 15, expect=409)  # теперь нужно 30 минут
+    # Своё время у мастера важнее
+    w.api.call(
+        "PUT",
+        f"/network/masters/{w.master['id']}/travel",
+        token=w.su,
+        salon=w.b.id,
+        json={"items": [{"salonId": w.a.id, "minutes": 5}]},
+    )
+    travel = w.api.get(f"/network/masters/{w.master['id']}/travel", token=w.su, salon=w.a.id)
+    assert travel == [
+        {"salonId": w.b.id, "salonName": travel[0]["salonName"], "minutes": 5, "salonMinutes": 30}
+    ]
+    ok = w.record(w.b, 11, 5)
+    # Сброс
+    w.api.call(
+        "PUT",
+        f"/network/masters/{w.master['id']}/travel",
+        token=w.su,
+        salon=w.b.id,
+        json={"items": [{"salonId": w.a.id, "minutes": None}]},
+    )
+    w.api.call(
+        "PUT",
+        "/network/travel-times",
+        token=w.su,
+        salon=w.a.id,
+        json={"items": [{"salonId": w.b.id, "minutes": None}]},
+    )
+    w.cancel(w.a, rec["id"])
+    w.cancel(w.b, ok["id"])
+
+
+def test_concurrent_online_bookings_in_two_branches(w: World) -> None:
+    """Два клиента одновременно записываются к мастеру в разные филиалы на одно время."""
+
+    def book(salon: Salon, svc: dict[str, Any], hour: int) -> int:
+        response = w.api.client.post(
+            f"/api/booking/{salon.slug}/records",
+            json={
+                "master_id": w.master["id"],
+                "service_id": svc["id"],
+                "start_at": at(hour),
+                "client_name": "Онлайн",
+                "client_phone": phone(),
+            },
+        )
+        return response.status_code
+
+    for hour in (9, 12, 15, 18):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes = sorted(
+                pool.map(lambda args: book(*args), [(w.a, w.svc_a, hour), (w.b, w.svc_b, hour)])
+            )
+        assert codes == [201, 409], (hour, codes)
