@@ -144,15 +144,12 @@ async def merge_masters(
             )
 
     # Master DB: привязки, переопределения дороги, операции счетов, анкета и вход
-    is_active = dict(
-        (
-            await master_session.execute(
-                select(master_salons.c.salon_id, master_salons.c.is_active).where(
-                    master_salons.c.master_id == source_id
-                )
-            )
-        ).all()
+    rows = await master_session.execute(
+        select(master_salons.c.salon_id, master_salons.c.is_active).where(
+            master_salons.c.master_id == source_id
+        )
     )
+    is_active: dict[uuid.UUID, bool] = {salon: active for salon, active in rows.all()}
     await master_session.execute(
         delete(master_salons).where(master_salons.c.master_id == source_id)
     )

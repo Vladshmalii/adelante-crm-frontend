@@ -548,3 +548,64 @@ def test_service_links_and_network_booking(w: World) -> None:
         == []
     )
     assert w.api.get(f"/network/services/{w.svc_a['id']}/links", token=w.su, salon=w.a.id) == []
+
+
+def test_payroll_by_branch(w: World) -> None:
+    def pay_visit(salon: Salon, hour: int) -> None:
+        reg = w.api.post(
+            "/finances/cash-registers",
+            token=w.su,
+            salon=salon.id,
+            expect=201,
+            json={"name": f"Каса {hour}"},
+        )
+        pm = w.api.post(
+            "/finances/payment-methods",
+            token=w.su,
+            salon=salon.id,
+            expect=201,
+            json={"name": f"Картка {hour}", "type": "card", "cashRegisterId": reg["id"]},
+        )
+        rec = w.record(salon, hour, travelWaived=True)
+        w.api.post(f"/records/{rec['id']}/complete", token=w.su, salon=salon.id, json={})
+        w.api.post(
+            f"/records/{rec['id']}/payment",
+            token=w.su,
+            salon=salon.id,
+            json={"payments": [{"paymentMethodId": pm["id"], "amount": float(rec["totalAmount"])}]},
+        )
+
+    pay_visit(w.a, 9)  # 500 в «районі»
+    pay_visit(w.b, 10)  # 550 в «місті»
+    pay_visit(w.b, 11)  # 550
+
+    today = date.today()
+    period = (
+        f"dateFrom={today - timedelta(days=1)}T00:00:00&dateTo={DAY + timedelta(days=1)}T00:00:00"
+    )
+    rows = w.api.get(f"/reports/payroll?{period}", token=w.su, salon=w.a.id)
+    [row] = [r for r in rows if r["masterId"] == w.master["id"]]
+    by_salon = {b["salonId"]: b for b in row["branches"]}
+    assert set(by_salon) == {w.a.id, w.b.id}
+    a, b = by_salon[w.a.id], by_salon[w.b.id]
+    assert (
+        a["visits"],
+        float(a["revenue"]),
+        float(a["commissionPercent"]),
+        float(a["payout"]),
+    ) == (
+        1,
+        500,
+        60,
+        300,
+    )
+    assert (b["visits"], float(b["revenue"]), float(b["payout"])) == (2, 1100, 660)
+    assert (row["visits"], float(row["revenue"]), float(row["payout"])) == (3, 1600, 960)
+
+    # Только суперюзер
+    _, adm = w.a.create_staff("administrator")
+    response = w.api.client.get(
+        f"/api/admin/v1/reports/payroll?{period}",
+        headers={"Authorization": f"Bearer {adm}", "X-Salon-Id": w.a.id},
+    )
+    assert response.status_code == 403
