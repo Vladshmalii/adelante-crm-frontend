@@ -465,3 +465,86 @@ def test_merge_masters(w: World) -> None:
     )
     assert response.status_code == 409
     w.cancel(w.b, rec["id"])
+
+
+def test_service_links_and_network_booking(w: World) -> None:
+    booking = {"prefix": f"/api/booking/{w.a.slug}"}
+    query = f"service_id={w.svc_a['id']}&master_id={w.master['id']}"
+    # Без связки — только свой филиал
+    only = w.api.get(f"/network-slots?{query}&date={DAY}", **booking)
+    assert [o["salon"]["slug"] for o in only] == [w.a.slug]
+
+    services_b = w.api.get(f"/network/branches/{w.b.id}/services", token=w.su, salon=w.a.id)
+    assert w.svc_b["id"] in {s["id"] for s in services_b}
+    # Нельзя связать со своим салоном или с чужой услугой
+    bad = w.raw(
+        "PUT",
+        f"/network/services/{w.svc_a['id']}/links",
+        w.a,
+        json={"links": [{"salonId": w.a.id, "serviceId": w.svc_a["id"]}]},
+    )
+    assert bad.status_code == 422
+    bad = w.raw(
+        "PUT",
+        f"/network/services/{w.svc_a['id']}/links",
+        w.a,
+        json={"links": [{"salonId": w.b.id, "serviceId": w.svc_a["id"]}]},
+    )
+    assert bad.status_code == 422
+
+    links = w.api.call(
+        "PUT",
+        f"/network/services/{w.svc_a['id']}/links",
+        token=w.su,
+        salon=w.a.id,
+        json={"links": [{"salonId": w.b.id, "serviceId": w.svc_b["id"]}]},
+    )
+    assert links[0]["serviceId"] == w.svc_b["id"] and float(links[0]["price"]) == 550
+    # Связка симметрична
+    back = w.api.get(f"/network/services/{w.svc_b['id']}/links", token=w.su, salon=w.b.id)
+    assert [x["serviceId"] for x in back] == [w.svc_a["id"]]
+
+    rec = w.record(w.a, 10)
+    options = w.api.get(f"/network-slots?{query}&date={DAY}", **booking)
+    by_slug = {o["salon"]["slug"]: o for o in options}
+    assert set(by_slug) == {w.a.slug, w.b.slug}
+    here, there = by_slug[w.a.slug], by_slug[w.b.slug]
+    assert here["current"] is True and there["current"] is False
+    assert there["service_id"] == w.svc_b["id"] and float(there["price"]) == 550
+    assert there["salon"]["short_label"] == "місто"
+    labels_b = {s["label"] for s in there["slots"]}
+    assert "11:00" not in labels_b and "11:15" in labels_b  # дорога после записи в «районі»
+    assert "10:00" not in {s["label"] for s in here["slots"]}
+
+    days = w.api.get(f"/network-availability?{query}&month={DAY:%Y-%m}", **booking)
+    assert {d["salon_slug"] for d in days} == {w.a.slug, w.b.slug}
+    assert all(str(DAY) in d["dates"] for d in days)
+
+    # Запись в другой филиал — обычным POST выбранного филиала
+    created = w.api.post(
+        "/records",
+        prefix=f"/api/booking/{w.b.slug}",
+        expect=201,
+        json={
+            "master_id": w.master["id"],
+            "service_id": there["service_id"],
+            "start_at": at(11, 15),
+            "client_name": "Онлайн",
+            "client_phone": phone(),
+        },
+    )
+    w.cancel(w.b, created["record_id"])
+    w.cancel(w.a, rec["id"])
+
+    # Снять связку
+    assert (
+        w.api.call(
+            "PUT",
+            f"/network/services/{w.svc_b['id']}/links",
+            token=w.su,
+            salon=w.b.id,
+            json={"links": []},
+        )
+        == []
+    )
+    assert w.api.get(f"/network/services/{w.svc_a['id']}/links", token=w.su, salon=w.a.id) == []

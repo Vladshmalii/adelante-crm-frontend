@@ -33,8 +33,17 @@ from app.models.master import (
     master_salons,
     ordered_pair,
 )
-from app.models.shard import AuditAction, Record, RecordStatus, StaffProfile, StaffStatus
+from app.models.shard import (
+    AuditAction,
+    Record,
+    RecordStatus,
+    Service,
+    ServiceStatus,
+    StaffProfile,
+    StaffStatus,
+)
 from app.services import master_merge
+from app.services import network as network_service
 from app.services.audit import write_audit
 from app.services.network import (
     BRANCH_ERRORS,
@@ -622,3 +631,153 @@ async def merge_masters(
     return Envelope(
         data=MergeOut(target_id=body.target_id, salons=result.salons, records=result.records)
     )
+
+
+# --- Связки услуг разных филиалов ----------------------------------------------------
+
+
+class BranchServiceOut(ApiModel):
+    id: uuid.UUID
+    name: str
+    price: Decimal
+    duration_minutes: int
+
+
+@router.get("/branches/{branch_id}/services", response_model=Envelope[list[BranchServiceOut]])
+async def branch_services(
+    branch_id: uuid.UUID, request: Request, user: AdminUser
+) -> Envelope[list[BranchServiceOut]]:
+    """Активные услуги другого филиала — выбрать, с какой связать свою."""
+    if branch_id not in user.salon_ids:
+        raise HTTPException(404, "Салон недоступний")
+    factory = await request.app.state.engine_registry.get_sessionmaker(branch_id)
+    async with factory() as session:
+        services = await session.scalars(
+            select(Service).where(Service.status == ServiceStatus.ACTIVE).order_by(Service.name)
+        )
+        return Envelope(
+            data=[
+                BranchServiceOut(
+                    id=s.id, name=s.name, price=s.price, duration_minutes=s.duration_minutes
+                )
+                for s in services
+            ]
+        )
+
+
+class ServiceLinkOut(ApiModel):
+    salon_id: uuid.UUID
+    salon_name: str
+    service_id: uuid.UUID
+    # null — услугу удалили в том филиале или филиал недоступен
+    service_name: str | None
+    price: Decimal | None
+
+
+class ServiceLinkIn(ApiModel):
+    salon_id: uuid.UUID
+    service_id: uuid.UUID
+
+
+class ServiceLinksIn(ApiModel):
+    links: list[ServiceLinkIn]
+
+
+async def _links_out(
+    request: Request, master_session: AsyncSession, service_id: uuid.UUID
+) -> list[ServiceLinkOut]:
+    linked = await network_service.linked_services(master_session, service_id)
+    salons = {s.id: s for s in await master_session.scalars(select(Salon))}
+    registry = request.app.state.engine_registry
+    result = []
+    for link in linked:
+        service: Service | None = None
+        try:
+            factory = await registry.get_sessionmaker(link.salon_id)
+            async with factory() as session:
+                service = await session.get(Service, link.service_id)
+        except BRANCH_ERRORS:
+            logger.warning("Філія %s недоступна", link.salon_id, exc_info=True)
+        result.append(
+            ServiceLinkOut(
+                salon_id=link.salon_id,
+                salon_name=salons[link.salon_id].name if link.salon_id in salons else "—",
+                service_id=link.service_id,
+                service_name=service.name if service else None,
+                price=service.price if service else None,
+            )
+        )
+    return result
+
+
+async def _own_service(tenant_session: AsyncSession, service_id: uuid.UUID) -> Service:
+    service = await tenant_session.get(Service, service_id)
+    if service is None:
+        raise HTTPException(404, "Послугу не знайдено")
+    return service
+
+
+@router.get("/services/{service_id}/links", response_model=Envelope[list[ServiceLinkOut]])
+async def get_service_links(
+    service_id: uuid.UUID,
+    request: Request,
+    _user: AdminUser,
+    master_session: MasterSession,
+    tenant_session: TenantSession,
+) -> Envelope[list[ServiceLinkOut]]:
+    """Та же услуга в других филиалах (для записи к мастеру в другом филиале)."""
+    await _own_service(tenant_session, service_id)
+    return Envelope(data=await _links_out(request, master_session, service_id))
+
+
+@router.put("/services/{service_id}/links", response_model=Envelope[list[ServiceLinkOut]])
+async def put_service_links(
+    service_id: uuid.UUID,
+    body: ServiceLinksIn,
+    request: Request,
+    user: AdminUser,
+    author: CurrentAuthor,
+    salon_id: SalonId,
+    master_session: MasterSession,
+    tenant_session: TenantSession,
+) -> Envelope[list[ServiceLinkOut]]:
+    """Задать связки целиком: пустой список — услуга ни с чем не связана."""
+    service = await _own_service(tenant_session, service_id)
+    salons = [link.salon_id for link in body.links]
+    if len(set(salons)) != len(salons) or salon_id in salons:
+        raise HTTPException(422, "Не більше однієї послуги з кожної іншої філії")
+    registry = request.app.state.engine_registry
+    for link in body.links:
+        if link.salon_id not in user.salon_ids:
+            raise HTTPException(422, "Салон недоступний")
+        factory = await registry.get_sessionmaker(link.salon_id)
+        async with factory() as session:
+            other = await session.get(Service, link.service_id)
+        if other is None or other.status != ServiceStatus.ACTIVE:
+            raise HTTPException(422, "Послугу іншої філії не знайдено")
+
+    before = await network_service.linked_services(master_session, service_id)
+    await network_service.set_service_links(
+        master_session,
+        salon_id=salon_id,
+        service_id=service_id,
+        links=[(link.salon_id, link.service_id) for link in body.links],
+    )
+    after = sorted((link.salon_id, link.service_id) for link in body.links)
+    if after != sorted((x.salon_id, x.service_id) for x in before):
+        write_audit(
+            tenant_session,
+            entity="service",
+            entity_id=service_id,
+            entity_name=service.name,
+            action=AuditAction.UPDATED,
+            author_id=author.id,
+            author_name=author.name,
+            details={
+                "links": [
+                    [str(x.service_id) for x in before],
+                    [str(link.service_id) for link in body.links],
+                ]
+            },
+        )
+    return Envelope(data=await _links_out(request, master_session, service_id))

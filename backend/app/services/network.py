@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from fastapi import Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
@@ -32,6 +32,7 @@ from app.models.master import (
     Salon,
     SalonStatus,
     SalonTravelTime,
+    ServiceLink,
     master_salons,
     ordered_pair,
 )
@@ -331,3 +332,56 @@ async def get_network_lock(request: Request) -> AsyncIterator[NetworkLock]:
         yield guard
     finally:
         await guard.release()
+
+
+# --- Связки услуг -------------------------------------------------------------------------
+
+
+async def linked_services(master_session: AsyncSession, service_id: uuid.UUID) -> list[ServiceLink]:
+    """Услуги других филиалов из группы service_id (без неё самой)."""
+    group_id = await master_session.scalar(
+        select(ServiceLink.group_id).where(ServiceLink.service_id == service_id)
+    )
+    if group_id is None:
+        return []
+    return list(
+        await master_session.scalars(
+            select(ServiceLink).where(
+                ServiceLink.group_id == group_id, ServiceLink.service_id != service_id
+            )
+        )
+    )
+
+
+async def set_service_links(
+    master_session: AsyncSession,
+    *,
+    salon_id: uuid.UUID,
+    service_id: uuid.UUID,
+    links: list[tuple[uuid.UUID, uuid.UUID]],
+) -> None:
+    """Группа услуги = она сама + links.
+
+    Услуги из links уходят из прежних групп; бывшие участники группы, которых нет
+    в links, отвязываются.
+    """
+    current = await master_session.scalar(
+        select(ServiceLink.group_id).where(ServiceLink.service_id == service_id)
+    )
+    if current is not None:
+        await master_session.execute(delete(ServiceLink).where(ServiceLink.group_id == current))
+    linked_ids = [other_service for _, other_service in links]
+    if linked_ids:
+        await master_session.execute(
+            delete(ServiceLink).where(ServiceLink.service_id.in_(linked_ids))
+        )
+    await master_session.flush()
+    if not links:
+        return
+    group_id = uuid.uuid4()
+    master_session.add(ServiceLink(service_id=service_id, salon_id=salon_id, group_id=group_id))
+    for other_salon, other_service in links:
+        master_session.add(
+            ServiceLink(service_id=other_service, salon_id=other_salon, group_id=group_id)
+        )
+    await master_session.flush()
