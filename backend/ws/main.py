@@ -28,6 +28,9 @@ def visible_to(event: dict[str, Any], role: str | None, user_id: str | None) -> 
     payload = event.get("payload") or {}
     if event.get("event_type") == "shift.changed":
         return user_id is not None and payload.get("staff_id") == user_id
+    if event.get("event_type") == "master.busy_changed":
+        # Занятость в другом филиале изменилась — мастеру только про него самого
+        return user_id is not None and user_id in (payload.get("master_ids") or [])
     if event.get("event_type") not in ("record.created", "record.updated"):
         return False
     return user_id is not None and user_id in (
