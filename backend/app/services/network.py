@@ -14,6 +14,7 @@
 
 import asyncio
 import hashlib
+import logging
 import uuid
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import Request
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.models.master import (
@@ -35,7 +37,7 @@ from app.models.master import (
 )
 from app.models.shard import Record, RecordStatus
 from app.services import salon_settings
-from app.tenancy.registry import EngineRegistry
+from app.tenancy.registry import EngineRegistry, SalonNotFound, SalonSuspended
 from app.timeutils import day_bounds
 
 # Статусы, в которых запись занимает время мастера (как BUSY_STATUSES в records.py —
@@ -46,6 +48,11 @@ BUSY = (
     RecordStatus.ARRIVED,
     RecordStatus.COMPLETED,
 )
+logger = logging.getLogger(__name__)
+
+# Ошибки чтения шарда другого филиала (недоступен, приостановлен, удалён)
+BRANCH_ERRORS = (SQLAlchemyError, OSError, SalonNotFound, SalonSuspended)
+
 # Дорога ограничена 240 мин (check в БД) — с таким запасом читаем соседние записи
 MAX_TRAVEL = timedelta(minutes=240)
 
@@ -217,9 +224,10 @@ class Network:
                         )
                     )
                     found = rows.all()
-            except Exception as exc:
+            except BRANCH_ERRORS as exc:
                 if strict:
                     raise BranchUnavailable(branch.salon_id) from exc
+                logger.warning("Філія %s недоступна", branch.salon_id, exc_info=True)
                 return []
             return [
                 ForeignRecord(

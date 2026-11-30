@@ -307,7 +307,7 @@ def test_travel_settings_change_rule(w: World) -> None:
 def test_concurrent_online_bookings_in_two_branches(w: World) -> None:
     """Два клиента одновременно записываются к мастеру в разные филиалы на одно время."""
 
-    def book(salon: Salon, svc: dict[str, Any], hour: int) -> int:
+    def book(salon: Salon, svc: dict[str, Any], hour: int) -> tuple[int, Salon, str | None]:
         response = w.api.client.post(
             f"/api/booking/{salon.slug}/records",
             json={
@@ -318,11 +318,70 @@ def test_concurrent_online_bookings_in_two_branches(w: World) -> None:
                 "client_phone": phone(),
             },
         )
-        return response.status_code
+        record_id = response.json().get("record_id") if response.status_code == 201 else None
+        return response.status_code, salon, record_id
 
     for hour in (9, 12, 15, 18):
         with ThreadPoolExecutor(max_workers=2) as pool:
-            codes = sorted(
+            results = list(
                 pool.map(lambda args: book(*args), [(w.a, w.svc_a, hour), (w.b, w.svc_b, hour)])
             )
-        assert codes == [201, 409], (hour, codes)
+        assert sorted(code for code, _, _ in results) == [201, 409], (hour, results)
+        for _, salon, record_id in results:
+            if record_id:
+                w.cancel(salon, record_id)
+
+
+def test_blocks_and_master_day(w: World) -> None:
+    rec_a = w.record(w.a, 10)
+    rec_b = w.record(w.b, 12, travelWaived=True)
+
+    blocks = w.api.get(f"/network/blocks?dateFrom={DAY}", token=w.su, salon=w.b.id)
+    [block] = [b for b in blocks if b["recordId"] == rec_a["id"]]
+    assert block["masterId"] == w.master["id"] and block["salonLabel"] == "район"
+    assert block["travelMinutes"] == 15 and block["canOpen"] is True
+    assert not any(b["recordId"] == rec_b["id"] for b in blocks)  # свои записи — не блоки
+    other = w.api.get(f"/network/blocks?dateFrom={DAY}", token=w.su, salon=w.a.id)
+    [back] = [b for b in other if b["recordId"] == rec_b["id"]]
+    assert back["travelMinutes"] == 0 and back["salonLabel"] == "місто"
+    # Блоки не содержат клиента и услуги
+    assert "clientName" not in back
+
+    day = w.api.get(f"/network/masters/{w.master['id']}/day?date={DAY}", token=w.su, salon=w.a.id)
+    assert {b["label"] for b in day["branches"]} == {"район", "місто"}
+    by_id = {r["recordId"]: r for r in day["records"]}
+    assert by_id[rec_a["id"]]["isCurrentSalon"] is True
+    assert by_id[rec_b["id"]]["isCurrentSalon"] is False
+    assert by_id[rec_b["id"]]["services"] == ["Манікюр"]
+    starts = [r["startAt"] for r in day["records"]]
+    assert starts == sorted(starts)
+
+    w.cancel(w.a, rec_a["id"])
+    blocks = w.api.get(f"/network/blocks?dateFrom={DAY}", token=w.su, salon=w.b.id)
+    assert not any(b["recordId"] == rec_a["id"] for b in blocks)
+    w.cancel(w.b, rec_b["id"])
+
+
+def test_busy_changed_event_for_other_branches(w: World) -> None:
+    from workers.tasks.notify import MASTER_BUSY_CHANGED, _busy_changed_envelopes
+
+    envelope = {
+        "event_id": "e1",
+        "event_type": "record.updated",
+        "occurred_at": "2026-12-01T10:00:00+00:00",
+        "salon_id": w.a.id,
+        "payload": {
+            "master_id": w.master["id"],
+            "previous_master_id": w.local["id"],
+            "start_at": f"{DAY}T08:00:00+00:00",
+            "previous_start_at": f"{DAY}T07:00:00+00:00",
+        },
+    }
+    [(salon_id, extra)] = _busy_changed_envelopes(envelope)
+    assert salon_id == w.b.id and extra["event_type"] == MASTER_BUSY_CHANGED
+    # Оба мастера работают в «місті» — его журнал перечитывает обе колонки
+    assert extra["payload"]["master_ids"] == sorted([w.master["id"], w.local["id"]])
+    assert extra["payload"]["source_salon_id"] == w.a.id
+    assert extra["payload"]["dates"] == [str(DAY)]
+    envelope["event_type"] = "review.created"
+    assert _busy_changed_envelopes(envelope) == []

@@ -6,7 +6,10 @@
 блоки и «мастер по всем филиалам» — все, у кого есть доступ к салону.
 """
 
+import logging
 import uuid
+from datetime import date as date_type
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -14,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.admin.deps import CurrentAuthor
 from app.api.errors import ApiError
@@ -29,11 +33,19 @@ from app.models.master import (
     master_salons,
     ordered_pair,
 )
-from app.models.shard import AuditAction, StaffProfile, StaffStatus
+from app.models.shard import AuditAction, Record, RecordStatus, StaffProfile, StaffStatus
 from app.services.audit import write_audit
-from app.services.network import branch_label, master_branches
+from app.services.network import (
+    BRANCH_ERRORS,
+    branch_label,
+    master_branches,
+    network_from_request,
+)
 from app.services.shifts import today_local
 from app.tenancy.deps import MasterSession, SalonId, TenantSession
+from app.timeutils import day_bounds
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/network", tags=["network"], dependencies=[Depends(require_salon_access)]
@@ -403,3 +415,168 @@ async def attach_master(
         details={"attachedFrom": [None, [b.name for b in branches]]},
     )
     return Envelope(data=AttachOut(id=master.id, name=master.full_name))
+
+
+# --- Журнал: блоки других филиалов и «майстер у всіх філіях» ----------------------------
+
+
+class BlockOut(ApiModel):
+    """Запись мастера в другом филиале — серый блок в его колонке (без клиента и услуги)."""
+
+    master_id: uuid.UUID
+    salon_id: uuid.UUID
+    salon_name: str
+    # «місто» / «район»
+    salon_label: str
+    record_id: uuid.UUID
+    start_at: datetime
+    end_at: datetime
+    # Запас на дорогу до и после (0 — «скоротити дорогу»)
+    travel_minutes: int
+    # Есть доступ к тому филиалу — можно перейти к записи
+    can_open: bool
+
+
+DateFromQ = Annotated[date_type, Query(alias="dateFrom")]
+
+
+@router.get("/blocks", response_model=Envelope[list[BlockOut]])
+async def list_blocks(
+    request: Request,
+    user: CurrentUser,
+    salon_id: SalonId,
+    master_session: MasterSession,
+    date_from: DateFromQ,
+    date_to: Annotated[date_type | None, Query(alias="dateTo")] = None,
+    master_ids: Annotated[list[uuid.UUID] | None, Query(alias="masterIds")] = None,
+) -> Envelope[list[BlockOut]]:
+    """Блоки занятости мастеров текущего салона в других филиалах за период."""
+    last = date_to or date_from
+    if last < date_from or (last - date_from).days > 31:
+        raise HTTPException(422, "Період — від 1 до 31 дня")
+    if user.is_master:
+        ids = [user.id]
+    elif master_ids:
+        ids = master_ids
+    else:
+        ids = list(
+            await master_session.scalars(
+                select(master_salons.c.master_id).where(
+                    master_salons.c.salon_id == salon_id, master_salons.c.is_active.is_(True)
+                )
+            )
+        )
+    start, _ = day_bounds(date_from)
+    _, end = day_bounds(last)
+    network = network_from_request(request, master_session, salon_id)
+    records = await network.foreign_records(ids, start, end, strict=False)
+    return Envelope(
+        data=[
+            BlockOut(
+                master_id=r.master_id,
+                salon_id=r.salon_id,
+                salon_name=r.salon_name,
+                salon_label=r.salon_label,
+                record_id=r.record_id,
+                start_at=r.start_at,
+                end_at=r.end_at,
+                travel_minutes=0 if r.travel_waived else int(r.travel.total_seconds() // 60),
+                can_open=r.salon_id in user.salon_ids and not user.is_master,
+            )
+            for r in records
+            if r.start_at < end and r.end_at > start
+        ]
+    )
+
+
+class DayRecordOut(ApiModel):
+    salon_id: uuid.UUID
+    salon_name: str
+    salon_label: str
+    is_current_salon: bool
+    record_id: uuid.UUID
+    start_at: datetime
+    end_at: datetime
+    status: RecordStatus
+    travel_waived: bool
+    # Клиент и услуги — только если есть доступ к филиалу записи
+    can_open: bool
+    client_name: str | None
+    services: list[str] | None
+
+
+class MasterDayOut(ApiModel):
+    master_id: uuid.UUID
+    master_name: str
+    # Филиалы мастера (для легенды цветов)
+    branches: list[BranchOut]
+    records: list[DayRecordOut]
+
+
+@router.get("/masters/{master_id}/day", response_model=Envelope[MasterDayOut])
+async def master_day(
+    master_id: uuid.UUID,
+    request: Request,
+    user: CurrentUser,
+    salon_id: SalonId,
+    master_session: MasterSession,
+    day: Annotated[date_type, Query(alias="date")],
+) -> Envelope[MasterDayOut]:
+    """Режим календаря «майстер у всіх філіях»: все записи мастера за день одной лентой."""
+    if user.is_master and master_id != user.id:
+        raise forbidden()
+    master = await _master_in_salon(master_session, master_id, salon_id)
+    registry = request.app.state.engine_registry
+    start, end = day_bounds(day)
+    branches: list[BranchOut] = []
+    records: list[DayRecordOut] = []
+    for branch in await master_branches(master_session, master_id):
+        can_open = branch.salon_id in user.salon_ids and (
+            not user.is_master or branch.salon_id == salon_id
+        )
+        try:
+            factory = await registry.get_sessionmaker(branch.salon_id)
+            async with factory() as session:
+                label = await branch_label(session, branch.name)
+                found = list(
+                    await session.scalars(
+                        select(Record)
+                        .options(selectinload(Record.services))
+                        .where(
+                            Record.master_id == master_id,
+                            Record.status.not_in((RecordStatus.CANCELLED,)),
+                            Record.start_at < end,
+                            Record.end_at > start,
+                        )
+                    )
+                )
+        except BRANCH_ERRORS:
+            # Недоступный филиал не должен ломать ленту остальных
+            logger.warning("Філія %s недоступна", branch.salon_id, exc_info=True)
+            continue
+        branches.append(
+            BranchOut(id=branch.salon_id, name=branch.name, slug=branch.slug, label=label)
+        )
+        records += [
+            DayRecordOut(
+                salon_id=branch.salon_id,
+                salon_name=branch.name,
+                salon_label=label,
+                is_current_salon=branch.salon_id == salon_id,
+                record_id=r.id,
+                start_at=r.start_at,
+                end_at=r.end_at,
+                status=r.status,
+                travel_waived=r.travel_waived,
+                can_open=can_open,
+                client_name=r.client_name if can_open else None,
+                services=[s.name for s in r.services] if can_open else None,
+            )
+            for r in found
+        ]
+    records.sort(key=lambda r: r.start_at)
+    return Envelope(
+        data=MasterDayOut(
+            master_id=master.id, master_name=master.full_name, branches=branches, records=records
+        )
+    )
