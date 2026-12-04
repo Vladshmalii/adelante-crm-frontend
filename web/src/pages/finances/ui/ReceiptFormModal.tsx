@@ -80,7 +80,9 @@ interface ReceiptFormModalProps {
 }
 
 const recordLabel = (r: RecordItem) =>
-  `${r.client.name} · ${r.services.map((s) => s.name).join(', ')} · ${formatDateTime(r.startAt)}`;
+  [r.client?.name, r.services.map((s) => s.name).join(', '), formatDateTime(r.startAt)]
+    .filter(Boolean)
+    .join(' · ');
 
 /**
  * Чек: продажа товаров без записи или оплата завершённого визита (`recordId`). Итог считает

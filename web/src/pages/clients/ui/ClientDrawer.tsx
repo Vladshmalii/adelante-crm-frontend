@@ -18,7 +18,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 
-import { errorMessage, type Schema } from '@/shared/api';
+import { errorMessage, mediaUrl, type Schema } from '@/shared/api';
 import { useViewer } from '@/shared/auth';
 import { formatDate, formatDateTime, formatMoney, formatPhone, genderLabels } from '@/shared/lib';
 import { ClientCertificatesBlock } from '@/widgets/certificates';
@@ -284,7 +284,13 @@ function VisitDetails({ visit }: { visit: Visit }) {
         <Image.PreviewGroup>
           <Space wrap>
             {visit.photos.map((src) => (
-              <Image key={src} src={src} width={72} height={72} style={{ objectFit: 'cover' }} />
+              <Image
+                key={src}
+                src={mediaUrl(src)}
+                width={72}
+                height={72}
+                style={{ objectFit: 'cover' }}
+              />
             ))}
           </Space>
         </Image.PreviewGroup>

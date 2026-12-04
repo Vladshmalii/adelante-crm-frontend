@@ -128,6 +128,8 @@ class ServiceOut(BaseModel):
     color: str | None
     price: Decimal
     duration_minutes: int
+    # Фото услуги (/uploads/... на домене API); первое — обложка
+    photo_urls: list[str] = []
 
 
 @router.get("/services", response_model=list[ServiceOut])
@@ -161,6 +163,7 @@ async def list_services(tenant_session: TenantSessionBySlug) -> list[ServiceOut]
             color=s.color,
             price=s.price,
             duration_minutes=s.duration_minutes,
+            photo_urls=s.photo_urls or [],
         )
         for s in ordered
     ]

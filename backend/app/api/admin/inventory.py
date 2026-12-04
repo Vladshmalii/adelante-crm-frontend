@@ -729,15 +729,16 @@ class CategoryOut(ApiModel):
 async def list_categories(
     _admin: AdminUser, tenant_session: TenantSession
 ) -> Envelope[list[CategoryOut]]:
-    counts = dict(
-        (
+    counts: dict[uuid.UUID, int] = {
+        category_id: count
+        for category_id, count in (
             await tenant_session.execute(
                 select(Product.category_id, func.count())
                 .where(Product.is_active.is_(True))
                 .group_by(Product.category_id)
             )
         ).all()
-    )
+    }
     categories = await tenant_session.scalars(
         select(InventoryCategory).order_by(
             InventoryCategory.is_system.desc(), InventoryCategory.name
@@ -1302,7 +1303,7 @@ async def write_off_consumables(
             product,
             type_=MovementType.WRITE_OFF,
             delta=-totals[product_id],
-            reason=f"Витрати на візит: {record.client_name}",
+            reason=f"Витрати на візит: {record.label}",
             author_id=author.id,
             author_name=author.name,
             record_id=record.id,
@@ -1311,7 +1312,7 @@ async def write_off_consumables(
         tenant_session,
         entity="record",
         entity_id=record.id,
-        entity_name=f"{record.client_name} → {record.master_name or 'без майстра'}",
+        entity_name=f"{record.label} → {record.master_name or 'без майстра'}",
         action=AuditAction.UPDATED,
         author_id=author.id,
         author_name=author.name,
@@ -1360,7 +1361,7 @@ async def cancel_consumable(
         product,
         type_=MovementType.RECEIPT,
         delta=-movement.delta,
-        reason=f"Скасування списання: {record.client_name}",
+        reason=f"Скасування списання: {record.label}",
         author_id=author.id,
         author_name=author.name,
         record_id=record.id,
@@ -1370,7 +1371,7 @@ async def cancel_consumable(
         tenant_session,
         entity="record",
         entity_id=record.id,
-        entity_name=f"{record.client_name} → {record.master_name or 'без майстра'}",
+        entity_name=f"{record.label} → {record.master_name or 'без майстра'}",
         action=AuditAction.UPDATED,
         author_id=author.id,
         author_name=author.name,

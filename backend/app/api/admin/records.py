@@ -98,7 +98,8 @@ class RecordOut(ApiModel):
     actual_end_at: datetime | None
     # null — запись «Без майстра»
     master: MasterRef | None
-    client: ClientRef
+    # null — запись без клиента (в журнале — только услуги)
+    client: ClientRef | None
     services: list[RecordServiceOut]
     price: Decimal
     total_amount: Decimal
@@ -189,7 +190,7 @@ async def _load_refs(
                 select(Service).where(Service.id.in_(service_ids))
             )
         }
-    client_ids = {r.client_id for r in records}
+    client_ids = {r.client_id for r in records if r.client_id}
     telegram_clients: set[uuid.UUID] = set()
     if client_ids:
         telegram_clients = set(
@@ -253,7 +254,15 @@ def _record_out(record: Record, refs: _Refs) -> RecordOut:
             if record.master_id
             else None
         ),
-        client=ClientRef(id=record.client_id, name=record.client_name, phone=record.client_phone),
+        client=(
+            ClientRef(
+                id=record.client_id,
+                name=record.client_name or "—",
+                phone=record.client_phone or "",
+            )
+            if record.client_id
+            else None
+        ),
         services=services,
         price=record.price,
         total_amount=record.total_amount,
@@ -364,6 +373,7 @@ class NewClientIn(ApiModel):
 
 
 class RecordCreateIn(ApiModel):
+    # Ни clientId, ни newClient — запись без клиента
     client_id: uuid.UUID | None = None
     new_client: NewClientIn | None = None
     # Не указан — запись «Без майстра» (только администратор)
@@ -415,8 +425,6 @@ async def create_record(
 ) -> Envelope[RecordOut]:
     if body.source not in (RecordSource.ADMIN, RecordSource.PHONE, RecordSource.WALK_IN):
         raise HTTPException(422, "Недопустиме джерело для адмінки")
-    if body.client_id is None and body.new_client is None:
-        raise HTTPException(422, "Вкажіть clientId або newClient")
 
     master_id = body.master_id
     if user.is_master:
@@ -425,14 +433,12 @@ async def create_record(
         master_id = user.id
 
     try:
-        if body.client_id is None:
-            assert body.new_client is not None  # гарантировано проверкой выше
+        client_id = body.client_id
+        if client_id is None and body.new_client is not None:
             client = await records_service.get_or_create_client(
                 master_session, name=body.new_client.name, phone=body.new_client.phone
             )
             client_id = client.id
-        else:
-            client_id = body.client_id
 
         # Из админки проверка занятости слота не выполняется —
         # администратор может сознательно уплотнить расписание мастера
@@ -541,6 +547,9 @@ class RecordPatchIn(ApiModel):
     travel_waived: bool | None = None
     # Сохранить, даже если время пересекается с записями мастера в другом филиале
     confirm_cross_branch: bool | None = None
+    # Привязать клиента к записи без клиента (сменить клиента записи нельзя)
+    client_id: uuid.UUID | None = None
+    new_client: NewClientIn | None = None
 
 
 PLAIN_PATCH_FIELDS = (
@@ -590,6 +599,24 @@ async def patch_record(
         changes["master"] = [record.master_name, new_name]
         record.master_id = body.master_id
         record.master_name = new_name
+
+    if body.client_id is not None or body.new_client is not None:
+        if record.client_id is not None:
+            raise HTTPException(409, "Клієнта запису змінити не можна")
+        try:
+            if body.client_id is not None:
+                client = await records_service.validate_client(master_session, body.client_id)
+            else:
+                assert body.new_client is not None
+                client = await records_service.get_or_create_client(
+                    master_session, name=body.new_client.name, phone=body.new_client.phone
+                )
+        except records_service.ClientInactive:
+            raise HTTPException(422, "Клієнта не знайдено або деактивовано")
+        changes["client"] = [None, client.full_name]
+        record.client_id = client.id
+        record.client_name = client.full_name
+        record.client_phone = client.phone
 
     if body.start_at is not None and body.start_at != record.start_at:
         changes["startAt"] = [record.start_at.isoformat(), body.start_at.isoformat()]

@@ -73,7 +73,8 @@ class Record(ShardBase):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    client_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    # NULL — запись без клиента (услуга без имени: «просто послуга» в журнале)
+    client_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     master_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -109,8 +110,8 @@ class Record(ShardBase):
     loyalty_card_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
     # Денормализованный снапшот из Master DB на момент создания
-    client_name: Mapped[str] = mapped_column(String(255))
-    client_phone: Mapped[str] = mapped_column(String(32))
+    client_name: Mapped[str | None] = mapped_column(String(255))
+    client_phone: Mapped[str | None] = mapped_column(String(32))
     master_name: Mapped[str | None] = mapped_column(String(255))
 
     # «Запись для другого человека» (форма календаря)
@@ -147,6 +148,13 @@ class Record(ShardBase):
         lazy="selectin",
         order_by="RecordService.position",
     )
+
+    @property
+    def label(self) -> str:
+        """Кто или что в записи: имя клиента, а у записи без клиента — её услуги."""
+        if self.client_name:
+            return self.client_name
+        return ", ".join(s.name for s in self.services) or "Запис"
 
 
 class RecordService(ShardBase):

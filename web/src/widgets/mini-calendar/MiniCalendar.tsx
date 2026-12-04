@@ -136,7 +136,20 @@ export function MiniCalendar() {
         )}
         onSelect={(d, { source }) => {
           if (source !== 'date') return;
-          void navigate({ to: '/calendar', search: { view: 'day', date: d.format('YYYY-MM-DD') } });
+          // Шаг и фильтры Розкладу сохраняются; открытая запись — нет.
+          const prev =
+            location.pathname === '/calendar'
+              ? (location.search as { staff?: 'all' | 'working'; hide?: string[] })
+              : {};
+          void navigate({
+            to: '/calendar',
+            search: {
+              view: 'day',
+              date: d.format('YYYY-MM-DD'),
+              staff: prev.staff,
+              hide: prev.hide,
+            },
+          });
         }}
         fullCellRender={(current, info) => {
           if (info.type !== 'date') return info.originNode;

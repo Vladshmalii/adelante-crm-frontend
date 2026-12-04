@@ -14,7 +14,7 @@ import {
   Typography,
 } from 'antd';
 
-import type { Schema } from '@/shared/api';
+import { mediaUrl, type Schema } from '@/shared/api';
 import { useViewer } from '@/shared/auth';
 import {
   formatDateTime,
@@ -25,6 +25,7 @@ import {
   paymentStatusLabels,
   recordStatusLabels,
   sourceLabels,
+  recordTitle,
 } from '@/shared/lib';
 import { ChangeDetails } from '@/shared/ui';
 import { RecordConsumables } from '@/widgets/record-consumables';
@@ -58,7 +59,7 @@ export function RecordDrawer({ recordId, onClose }: RecordDrawerProps) {
       onClose={onClose}
       size="large"
       destroyOnHidden
-      title={record ? `Запис: ${record.client.name}` : 'Запис'}
+      title={record ? `Запис: ${recordTitle(record)}` : 'Запис'}
       extra={
         record && (
           <Tag color={recordStatusLabels[record.status].color}>
@@ -116,13 +117,15 @@ function Details({ record }: { record: RecordItem }) {
       items={[
         {
           label: 'Клієнт',
-          children: (
+          children: record.client ? (
             <Space orientation="vertical" size={0}>
               <Link to="/clients" search={{ id: record.client.id }}>
                 {record.client.name}
               </Link>
               <Typography.Text copyable>{formatPhone(record.client.phone)}</Typography.Text>
             </Space>
+          ) : (
+            <Typography.Text type="secondary">Без клієнта</Typography.Text>
           ),
         },
         ...(record.visitorName || record.visitorPhone
@@ -241,7 +244,7 @@ function Media({ record }: { record: RecordItem }) {
         {record.photos.map((photo) => (
           <Image
             key={photo.id}
-            src={photo.url}
+            src={mediaUrl(photo.url)}
             width={120}
             height={120}
             style={{ objectFit: 'cover' }}

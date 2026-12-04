@@ -4,6 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, Numeric, String, Table, Uuid, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import ShardBase, str_enum
@@ -56,6 +57,8 @@ class Service(ShardBase):
     color: Mapped[str | None] = mapped_column(String(16))
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     duration_minutes: Mapped[int] = mapped_column(default=60)
+    # Фото услуги (/uploads/...): первое — обложка в онлайн-записи и в списке
+    photo_urls: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     status: Mapped[ServiceStatus] = mapped_column(
         str_enum(ServiceStatus, 16), default=ServiceStatus.ACTIVE
     )

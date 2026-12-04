@@ -18,8 +18,11 @@ import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 
 import { errorMessage, type Schema } from '@/shared/api';
-import { useViewer } from '@/shared/auth';
+import { canAccess, useViewer } from '@/shared/auth';
+import { recordTitle } from '@/shared/lib';
+import { usePreferencesStore } from '@/shared/preferences';
 import { QueryErrorAlert } from '@/shared/ui';
+import { ShiftCellModal, useShiftCell } from '@/widgets/shift-cell';
 
 import { useUpdateRecord } from '../api/calendar.mutations';
 import {
@@ -30,7 +33,14 @@ import {
 } from '../api/calendar.queries';
 import { buildColumns, type Column, isMovable, isWorking } from '../model/columns';
 import type { Interval } from '../model/layout';
-import { type CalendarSearch, type CalendarView, STEPS, type Step } from '../model/search';
+import {
+  asStep,
+  type CalendarSearch,
+  type CalendarView,
+  DEFAULT_STEP,
+  STEPS,
+  type Step,
+} from '../model/search';
 import {
   asDay,
   capitalize,
@@ -77,8 +87,15 @@ export function CalendarPage() {
   const { token } = theme.useToken();
   const update = useUpdateRecord();
   const crossBranch = useCrossBranchConfirm();
+  // Смена мастера на день — из шапки его колонки, без перехода в «Графік роботи».
+  const shiftCell = useShiftCell();
 
   const date = search.date ?? todayInSalon();
+  // Шаг переживает смену дня из мини-календаря и переход из меню: без него в адресе —
+  // последний выбранный.
+  const savedStep = usePreferencesStore((s) => s.calendarStep);
+  const setSavedStep = usePreferencesStore((s) => s.setCalendarStep);
+  const step = search.step ?? asStep(savedStep) ?? DEFAULT_STEP;
   const [from, to] = viewRange(search.view, date);
   const setSearch = (patch: Partial<CalendarSearch>) =>
     void navigate({ search: (prev) => ({ ...prev, ...patch }) });
@@ -144,7 +161,7 @@ export function CalendarPage() {
     const startChanged = next.start !== minutesOfDay(record.startAt);
     modal.confirm({
       title: 'Змінити час запису?',
-      content: `${record.client.name}: ${formatClock(next.start)}–${formatClock(next.end)} · ${next.end - next.start} хв`,
+      content: `${recordTitle(record)}: ${formatClock(next.start)}–${formatClock(next.end)} · ${next.end - next.start} хв`,
       okText: 'Зберегти',
       cancelText: 'Скасувати',
       onOk: () =>
@@ -181,7 +198,8 @@ export function CalendarPage() {
       title: 'Перенести запис?',
       content: (
         <>
-          {record.client.name}: {asDay(target.date).format('D MMMM')}, {formatClock(target.minutes)}
+          {recordTitle(record)}: {asDay(target.date).format('D MMMM')},{' '}
+          {formatClock(target.minutes)}
           {master && (
             <>
               <br />
@@ -328,10 +346,11 @@ export function CalendarPage() {
             <Typography.Text type="secondary">Крок:</Typography.Text>
             <Segmented<Step>
               size="small"
-              value={search.step}
+              value={step}
               options={STEPS.map((s) => ({ value: s, label: `${s} хв` }))}
-              onChange={(step) => {
-                setSearch({ step });
+              onChange={(next) => {
+                setSavedStep(next);
+                setSearch({ step: next });
               }}
             />
           </Space>
@@ -404,7 +423,7 @@ export function CalendarPage() {
           columns={columns}
           records={records.data ?? []}
           blocks={blocks.data}
-          step={search.step}
+          step={step}
           onOpen={openRecord}
           onCreate={(t) => {
             setForm({ mode: 'create', masterId: t.masterId, date: t.date, minutes: t.minutes });
@@ -414,6 +433,13 @@ export function CalendarPage() {
           canResize={canResize}
           canDrop={canDrop}
           canCreateIn={canCreateIn}
+          onEditShift={
+            canAccess(viewer, 'shifts')
+              ? (masterId) => {
+                  shiftCell.openFor(masterId, date);
+                }
+              : undefined
+          }
         />
       ) : search.view === 'branches' ? (
         <MasterBranchesView
@@ -469,6 +495,7 @@ export function CalendarPage() {
         onComplete={setCompleting}
         onPay={setPaying}
       />
+      <ShiftCellModal open={shiftCell.open} onClose={shiftCell.close} />
       <CompleteVisitModal
         record={completing}
         onClose={() => {

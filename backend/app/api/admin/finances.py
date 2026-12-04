@@ -68,11 +68,11 @@ MasterFilter = Annotated[uuid.UUID | None, Query(alias="masterId")]
 LocationFilter = Annotated[str | None, Query()]
 
 
-def _master_records(master_id: uuid.UUID) -> Select[uuid.UUID]:
+def _master_records(master_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
     return select(Record.id).where(Record.master_id == master_id)
 
 
-def _location_registers(location: str) -> Select[uuid.UUID]:
+def _location_registers(location: str) -> Select[tuple[uuid.UUID]]:
     return select(CashRegister.id).where(CashRegister.location == location)
 
 

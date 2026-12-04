@@ -184,7 +184,7 @@ def blocking_records(
         blocked = records  # отметка на день с записями
     else:
         blocked = [r for r in records if _inside(r, old) and not _inside(r, new)]
-    return [RecordConflict(r.id, r.start_at, r.end_at, r.client_name) for r in blocked]
+    return [RecordConflict(r.id, r.start_at, r.end_at, r.label) for r in blocked]
 
 
 # --- Запись смены --------------------------------------------------------------------

@@ -136,13 +136,15 @@ def format_day(data: dict[str, Any], day: date) -> str:
         for r in salon["records"]:
             total += 1
             icon = STATUS_ICONS.get(r["status"], "•")
-            client = html.escape(r["client_name"])
+            # Запись без клиента — только услуги
+            client = html.escape(r.get("client_name") or "")
             if r.get("visitor_name"):
                 client += f" (для: {html.escape(r['visitor_name'])})"
             services = html.escape(", ".join(r["services"]))
+            phone = r.get("client_phone")
             lines.append(
                 f"{icon} <b>{_hhmm(r['start_at'])}–{_hhmm(r['end_at'])}</b> {client}\n"
-                f"    {services} · {html.escape(r['client_phone'])}"
+                f"    {services}" + (f" · {html.escape(phone)}" if phone else "")
             )
             if r.get("comment"):
                 lines.append(f"    💬 {html.escape(r['comment'])}")

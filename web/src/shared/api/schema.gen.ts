@@ -3123,6 +3123,8 @@ export interface components {
             masters?: components["schemas"]["PersonRef"][];
             /** Name */
             name: string;
+            /** Photourls */
+            photoUrls?: string[];
             /** Price */
             price: string;
             status: components["schemas"]["ServiceStatus"];
@@ -3185,6 +3187,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Photo Urls
+             * @default []
+             */
+            photo_urls: string[];
             /** Price */
             price: string;
         };
@@ -5736,9 +5743,9 @@ export interface components {
         /** MasterRecordOut */
         MasterRecordOut: {
             /** Client Name */
-            client_name: string;
+            client_name: string | null;
             /** Client Phone */
-            client_phone: string;
+            client_phone: string | null;
             /** Comment */
             comment: string | null;
             /**
@@ -6744,7 +6751,7 @@ export interface components {
             actualEndAt: string | null;
             /** Actualstartat */
             actualStartAt: string | null;
-            client: components["schemas"]["ClientRef"];
+            client: components["schemas"]["ClientRef"] | null;
             /** Clienttelegramlinked */
             clientTelegramLinked: boolean;
             /** Closedat */
@@ -6817,7 +6824,7 @@ export interface components {
             actualEndAt: string | null;
             /** Actualstartat */
             actualStartAt: string | null;
-            client: components["schemas"]["ClientRef"];
+            client: components["schemas"]["ClientRef"] | null;
             /** Clienttelegramlinked */
             clientTelegramLinked: boolean;
             /** Comment */
@@ -6872,6 +6879,8 @@ export interface components {
         };
         /** RecordPatchIn */
         RecordPatchIn: {
+            /** Clientid */
+            clientId?: string | null;
             /** Comment */
             comment?: string | null;
             /** Confirmcrossbranch */
@@ -6883,6 +6892,7 @@ export interface components {
             internalNotes?: string | null;
             /** Masterid */
             masterId?: string | null;
+            newClient?: components["schemas"]["NewClientIn"] | null;
             /** Reminderenabled */
             reminderEnabled?: boolean | null;
             /** Serviceids */
@@ -7339,6 +7349,8 @@ export interface components {
             masterIds?: string[];
             /** Name */
             name: string;
+            /** Photourls */
+            photoUrls?: string[];
             /** Price */
             price: number | string;
             /** @default active */
@@ -7395,6 +7407,8 @@ export interface components {
             masterIds?: string[] | null;
             /** Name */
             name?: string | null;
+            /** Photourls */
+            photoUrls?: string[] | null;
             /** Price */
             price?: number | string | null;
             status?: components["schemas"]["ServiceStatus"] | null;

@@ -268,10 +268,13 @@ async def plan_subscription_uses(
     planned = checkout.subscription_uses(record, uses)
     if not planned:
         return []
+    client_id = record.client_id
+    if client_id is None:
+        raise HTTPException(422, "Абонемент можна використати лише в записі з клієнтом")
     try:
         return await master_session.run_sync(
             lambda s: subscriptions.plan_uses(
-                s, client_id=record.client_id, salon_id=salon_id, uses=planned
+                s, client_id=client_id, salon_id=salon_id, uses=planned
             )
         )
     except subscriptions.UseError as exc:

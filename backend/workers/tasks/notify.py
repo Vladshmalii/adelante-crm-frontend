@@ -74,7 +74,8 @@ def _salon_name(salon_id: UUID) -> str | None:
 
 
 def _record_lines(payload: dict[str, Any], *, with_master: bool) -> list[str]:
-    lines = [f"Клієнт: {_esc(payload.get('client_name'))}"]
+    # Запись без клиента — строки «Клієнт» нет, только услуги
+    lines = [f"Клієнт: {_esc(payload['client_name'])}"] if payload.get("client_name") else []
     if with_master:
         lines.append(f"Майстер: {_esc(payload.get('master_name') or 'без майстра')}")
     lines.append(f"Послуги: {_esc(payload.get('service_name'))}")
@@ -226,15 +227,16 @@ def notify_master_telegram(envelope: dict[str, Any]) -> None:
         return
 
     with db.master_session() as session:
-        chats = dict(
-            session.execute(
+        chats: dict[UUID, int | None] = {
+            master_id: chat_id
+            for master_id, chat_id in session.execute(
                 select(Master.id, Master.telegram_user_id).where(
                     Master.id.in_([UUID(m) for m, _ in messages]),
                     Master.is_active.is_(True),
                     Master.telegram_user_id.is_not(None),
                 )
             ).all()
-        )
+        }
     salon = _salon_name(UUID(envelope["salon_id"]))
     for master_id, text in messages:
         chat_id = chats.get(UUID(master_id))

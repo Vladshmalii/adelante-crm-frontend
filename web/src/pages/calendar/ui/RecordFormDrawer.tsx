@@ -1,4 +1,4 @@
-import { SearchOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { DrawerForm } from '@ant-design/pro-components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,6 +10,7 @@ import {
   DatePicker,
   Descriptions,
   Divider,
+  Flex,
   Form,
   Input,
   Radio,
@@ -34,6 +35,8 @@ import {
   importanceLabels,
   inSalonTz,
   isValidPhone,
+  normalizePhone,
+  recordTitle,
   sourceLabels,
   useDebouncedValue,
 } from '@/shared/lib';
@@ -158,6 +161,8 @@ function RecordForm({
         forOther: !!(r.visitorName ?? r.visitorPhone),
         visitorName: r.visitorName ?? undefined,
         visitorPhone: r.visitorPhone ?? undefined,
+        // Запись без клиента: клиента можно добавить при редактировании
+        clientMode: 'search',
       };
     }
     const minutes = state.minutes ?? 10 * 60;
@@ -177,6 +182,14 @@ function RecordForm({
       forOther: false,
     };
   }, [state, viewer]);
+
+  /** Клиент из формы: найденный, новый или никакого (запись без клиента). */
+  const clientBody = (v: FormValues) =>
+    v.clientMode === 'new'
+      ? { newClient: { name: (v.newClientName ?? '').trim(), phone: v.newClientPhone ?? '' } }
+      : v.clientId
+        ? { clientId: v.clientId }
+        : {};
 
   const submit = async (v: FormValues) => {
     const date = v.date.format('YYYY-MM-DD');
@@ -203,6 +216,7 @@ function RecordForm({
               travelWaived: v.travelWaived,
               confirmCrossBranch,
               ...visitor,
+              ...(editing.client ? {} : clientBody(v)),
               // Смену мастера бекенд разрешает только администратору.
               ...(can.records.manageAll ? { masterId } : {}),
             },
@@ -222,14 +236,7 @@ function RecordForm({
             travelWaived: v.travelWaived,
             confirmCrossBranch,
             ...visitor,
-            ...(v.clientMode === 'new'
-              ? {
-                  newClient: {
-                    name: (v.newClientName ?? '').trim(),
-                    phone: v.newClientPhone ?? '',
-                  },
-                }
-              : { clientId: v.clientId }),
+            ...clientBody(v),
           }),
         );
       }
@@ -246,7 +253,7 @@ function RecordForm({
 
   return (
     <DrawerForm<FormValues>
-      title={editing ? `Редагувати запис: ${editing.client.name}` : 'Новий запис'}
+      title={editing ? `Редагувати запис: ${recordTitle(editing)}` : 'Новий запис'}
       open
       form={form}
       width="min(1180px, 96vw)"
@@ -267,7 +274,11 @@ function RecordForm({
           <ServicesBlock form={form} />
         </Col>
         <Col span={8}>
-          {editing ? <EditClientBlock record={editing} /> : <ClientBlock form={form} />}
+          {editing?.client ? (
+            <EditClientBlock record={editing} client={editing.client} />
+          ) : (
+            <ClientBlock form={form} />
+          )}
         </Col>
       </Row>
     </DrawerForm>
@@ -327,6 +338,16 @@ function WhenBlock({
     if (length) form.setFieldValue('endTime', pickerTime(Math.min(nextStart + length, DAY_END)));
   };
 
+  /** Выбор в диапазоне: сменили только начало — конец едет за ним, иначе берём оба. */
+  const pickRange = (nextStart: Dayjs, nextEnd: Dayjs) => {
+    const startChanged = start === null || clockOf(nextStart) !== start;
+    const endChanged = end === null || endOf(nextEnd) !== end;
+    form.setFieldValue('time', nextStart);
+    if (startChanged && !endChanged) shiftEnd(clockOf(nextStart));
+    else form.setFieldValue('endTime', nextEnd);
+    void form.validateFields(['endTime']).catch(() => undefined);
+  };
+
   const busy =
     realMaster && start !== null && duration !== null
       ? overlapsAny(
@@ -380,51 +401,38 @@ function WhenBlock({
           }}
         />
       </Form.Item>
-      <Space.Compact style={{ width: '100%' }}>
-        <Form.Item name="date" label="Дата" rules={[{ required: true }]} style={{ flex: 1 }}>
-          <DatePicker
-            format="DD.MM.YYYY"
-            allowClear={false}
-            style={{ width: '100%' }}
-            onChange={() => {
-              setSlots(null);
-            }}
-          />
-        </Form.Item>
-        <Form.Item
-          name="time"
-          label="Початок"
-          rules={[{ required: true, message: 'Вкажіть початок' }]}
-          style={{ width: 100 }}
-        >
-          <TimePicker
-            format="HH:mm"
-            minuteStep={5}
-            allowClear={false}
-            needConfirm={false}
-            onChange={(value) => {
-              if (value) shiftEnd(clockOf(value));
-            }}
-          />
-        </Form.Item>
-        <Form.Item
-          name="endTime"
-          label="Кінець"
-          dependencies={['time']}
-          style={{ width: 100 }}
-          rules={[
-            { required: true, message: 'Вкажіть кінець' },
-            {
-              validator: (_, value?: Dayjs) =>
-                !value || start === null || endOf(value) > start
-                  ? Promise.resolve()
-                  : Promise.reject(new Error('Кінець пізніше за початок')),
-            },
-          ]}
-        >
-          <TimePicker format="HH:mm" minuteStep={5} allowClear={false} needConfirm={false} />
-        </Form.Item>
-      </Space.Compact>
+      <Form.Item name="date" label="Дата" rules={[{ required: true }]}>
+        <DatePicker
+          format="DD.MM.YYYY"
+          allowClear={false}
+          style={{ width: '100%' }}
+          onChange={() => {
+            setSlots(null);
+          }}
+        />
+      </Form.Item>
+      {/* Время — одним полем «початок → кінець» с выпадающими часами и минутами, как в окне
+          смены «Графіка роботи». Начало хранится в скрытом поле, конец — в этом. */}
+      <Form.Item name="time" hidden rules={[{ required: true, message: 'Вкажіть початок' }]}>
+        <TimePicker />
+      </Form.Item>
+      <Form.Item
+        name="endTime"
+        label="Час"
+        required
+        dependencies={['time']}
+        rules={[
+          { required: true, message: 'Вкажіть час' },
+          {
+            validator: (_, value?: Dayjs) =>
+              !value || start === null || endOf(value) > start
+                ? Promise.resolve()
+                : Promise.reject(new Error('Кінець пізніше за початок')),
+          },
+        ]}
+      >
+        <TimeRangeField start={time} onPick={pickRange} />
+      </Form.Item>
       {duration !== null && (
         <Typography.Paragraph type="secondary" style={{ marginTop: -8 }}>
           {duration} хв
@@ -622,7 +630,14 @@ function ServicesBlock({ form }: { form: ReturnType<typeof Form.useForm<FormValu
   );
 }
 
-/** Правая колонка при создании: найти клиента или завести нового; «Записую іншу людину». */
+/** Пункт выпадающего списка «створити нового клієнта». */
+const NEW_CLIENT = '__new__';
+
+/**
+ * Правая колонка при создании (и у записи без клиента): одно поле — поиск клиента по имени или телефону; в списке
+ * найденные и «+ Новий клієнт» (имя или телефон из поиска переносятся в его поля).
+ * «Записую іншу людину».
+ */
 function ClientBlock({ form }: { form: ReturnType<typeof Form.useForm<FormValues>>[0] }) {
   const mode = Form.useWatch('clientMode', form);
   const clientId = Form.useWatch('clientId', form);
@@ -630,26 +645,45 @@ function ClientBlock({ form }: { form: ReturnType<typeof Form.useForm<FormValues
   const [query, setQuery] = useState('');
   const debounced = useDebouncedValue(query);
   const { data: found = [], isFetching } = useQuery(clientSearchQueryOptions(debounced));
+  const typed = query.trim();
+
+  const startNew = () => {
+    // Похоже на телефон — в телефон, иначе — в имя.
+    const looksLikePhone = /^[\d\s()+-]{3,}$/.test(typed);
+    form.setFieldsValue({
+      clientMode: 'new',
+      clientId: undefined,
+      newClientName: looksLikePhone ? undefined : typed || undefined,
+      newClientPhone: looksLikePhone ? normalizePhone(typed) : undefined,
+    });
+  };
+  const backToSearch = () => {
+    form.setFieldsValue({
+      clientMode: 'search',
+      newClientName: undefined,
+      newClientPhone: undefined,
+    });
+  };
 
   return (
     <>
-      <Form.Item name="clientMode">
-        <Radio.Group
-          optionType="button"
-          options={[
-            { value: 'search', label: 'Знайти клієнта' },
-            { value: 'new', label: 'Новий клієнт' },
-          ]}
-        />
+      <Form.Item name="clientMode" hidden>
+        <Input />
       </Form.Item>
       {mode === 'new' ? (
         <>
+          <Flex justify="space-between" align="baseline">
+            <Typography.Text strong>Новий клієнт</Typography.Text>
+            <Button type="link" size="small" onClick={backToSearch}>
+              Шукати серед клієнтів
+            </Button>
+          </Flex>
           <Form.Item
             name="newClientName"
             label="Ім'я клієнта"
             rules={[{ required: true, whitespace: true, message: "Вкажіть ім'я" }]}
           >
-            <Input maxLength={255} />
+            <Input maxLength={255} autoFocus />
           </Form.Item>
           <Form.Item
             name="newClientPhone"
@@ -666,26 +700,40 @@ function ClientBlock({ form }: { form: ReturnType<typeof Form.useForm<FormValues
           <Form.Item
             name="clientId"
             label="Клієнт"
-            rules={[{ required: true, message: 'Оберіть клієнта або створіть нового' }]}
+            extra="Можна не вказувати — у журналі буде лише послуга"
           >
             <Select
-              placeholder="Ім'я або телефон (від 3 символів)"
+              allowClear
+              placeholder="Ім'я або телефон"
               showSearch={{ filterOption: false, onSearch: setQuery }}
               loading={isFetching}
+              onChange={(value) => {
+                if (value === NEW_CLIENT) startNew();
+              }}
               notFoundContent={
-                debounced.trim().length < 3
+                typed.length > 0 && typed.length < 3
                   ? 'Введіть щонайменше 3 символи'
                   : isFetching
                     ? 'Шукаємо…'
-                    : 'Не знайдено — створіть нового'
+                    : null
               }
-              options={found.map((c) => ({
-                value: c.id,
-                label: `${[c.lastName, c.firstName].filter(Boolean).join(' ')} · ${formatPhone(c.phone)}`,
-              }))}
+              options={[
+                ...found.map((c) => ({
+                  value: c.id,
+                  label: `${[c.lastName, c.firstName].filter(Boolean).join(' ')} · ${formatPhone(c.phone)}`,
+                })),
+                {
+                  value: NEW_CLIENT,
+                  label: (
+                    <Typography.Text type="success">
+                      <PlusOutlined /> Новий клієнт{typed ? ` «${typed}»` : ''}
+                    </Typography.Text>
+                  ),
+                },
+              ]}
             />
           </Form.Item>
-          {clientId && <ClientSummary id={clientId} />}
+          {clientId && clientId !== NEW_CLIENT && <ClientSummary id={clientId} />}
         </>
       )}
       <Divider />
@@ -710,16 +758,50 @@ function VisitorFields() {
   );
 }
 
+/** Поле «Час»: значение формы — конец; начало приходит снаружи (`start`). */
+function TimeRangeField({
+  value,
+  start,
+  onPick,
+}: {
+  value?: Dayjs;
+  onChange?: (value: Dayjs) => void;
+  start?: Dayjs;
+  onPick: (start: Dayjs, end: Dayjs) => void;
+}) {
+  return (
+    <TimePicker.RangePicker
+      format="HH:mm"
+      minuteStep={5}
+      needConfirm={false}
+      allowClear={false}
+      order={false}
+      placeholder={['Початок', 'Кінець']}
+      value={[start ?? null, value ?? null]}
+      onChange={(range) => {
+        const [from, to] = range ?? [];
+        if (from && to) onPick(from, to);
+      }}
+      style={{ width: '100%' }}
+    />
+  );
+}
+
 /** Правая колонка при редактировании: клиента записи сменить нельзя, гостя — можно. */
-function EditClientBlock({ record }: { record: RecordItem }) {
+function EditClientBlock({
+  client,
+}: {
+  record: RecordItem;
+  client: NonNullable<RecordItem['client']>;
+}) {
   const forOther = Form.useWatch<boolean>('forOther');
   return (
     <>
       <Typography.Title level={5} style={{ marginTop: 0 }}>
-        {record.client.name}
+        {client.name}
       </Typography.Title>
-      <Typography.Text type="secondary">{formatPhone(record.client.phone)}</Typography.Text>
-      <ClientSummary id={record.client.id} />
+      <Typography.Text type="secondary">{formatPhone(client.phone)}</Typography.Text>
+      <ClientSummary id={client.id} />
       <Divider />
       <Form.Item name="forOther" valuePropName="checked">
         <Checkbox>Записую іншу людину</Checkbox>

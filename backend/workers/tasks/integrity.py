@@ -162,7 +162,11 @@ def _check_salon(salon_id: UUID) -> None:
             )
         )
         master_ids |= set(session.scalars(select(service_masters.c.master_id).distinct()))
-        client_ids = set(session.scalars(select(Record.client_id).distinct()))
+        client_ids = set(
+            session.scalars(
+                select(Record.client_id).where(Record.client_id.is_not(None)).distinct()
+            )
+        )
 
     if not master_ids and not client_ids:
         return

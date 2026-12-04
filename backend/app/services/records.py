@@ -174,7 +174,8 @@ BUSY_STATUSES = (
 class NewRecord(BaseModel):
     master_id: uuid.UUID | None = None
     service_ids: list[uuid.UUID] = Field(min_length=1)
-    client_id: uuid.UUID
+    # None — запись без клиента (только админка)
+    client_id: uuid.UUID | None = None
     start_at: datetime
     # Ручной конец (растягивание карточки); не задан — начало + сумма услуг
     end_at: datetime | None = None
@@ -198,7 +199,7 @@ def _advisory_lock_key(master_id: uuid.UUID) -> int:
 
 def record_title(record: Record) -> str:
     """Название записи в журнале изменений."""
-    return f"{record.client_name} → {record.master_name or 'без майстра'}"
+    return f"{record.label} → {record.master_name or 'без майстра'}"
 
 
 async def validate_master(
@@ -315,7 +316,7 @@ def record_payload(record: Record) -> dict[str, Any]:
     """Общая часть payload событий записи (уведомления, WebSocket)."""
     return {
         "record_id": str(record.id),
-        "client_id": str(record.client_id),
+        "client_id": str(record.client_id) if record.client_id else None,
         "client_name": record.client_name,
         "master_id": str(record.master_id) if record.master_id else None,
         "master_name": record.master_name,
@@ -379,7 +380,11 @@ async def create_record(
         if data.master_id is not None
         else None
     )
-    client = await validate_client(master_session, data.client_id)
+    client = (
+        await validate_client(master_session, data.client_id)
+        if data.client_id is not None
+        else None
+    )
     services = await load_services(tenant_session, data.service_ids)
 
     end_at = data.start_at + total_duration(services)
@@ -406,14 +411,14 @@ async def create_record(
             raise SlotTaken()
 
     record = Record(
-        client_id=client.id,
+        client_id=client.id if client else None,
         master_id=master.id if master else None,
         start_at=data.start_at,
         end_at=end_at,
         source=source,
         importance=data.importance,
-        client_name=client.full_name,
-        client_phone=client.phone,
+        client_name=client.full_name if client else None,
+        client_phone=client.phone if client else None,
         master_name=master.full_name if master else None,
         visitor_name=data.visitor_name,
         visitor_phone=data.visitor_phone,

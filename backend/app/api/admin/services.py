@@ -54,6 +54,8 @@ class ServiceOut(ApiModel):
     price: Decimal
     duration_minutes: int
     status: ServiceStatus
+    # Фото услуги (/uploads/...); первое — обложка
+    photo_urls: list[str] = Field(default_factory=list)
     masters: list[PersonRef] = Field(default_factory=list)
 
 
@@ -143,6 +145,17 @@ async def list_services(
     return Envelope(data=[_service_out(s, masters.get(s.id, [])) for s in services])
 
 
+MAX_SERVICE_PHOTOS = 10
+PhotoUrls = Annotated[list[str], Field(max_length=MAX_SERVICE_PHOTOS)]
+
+
+def _check_photo_urls(urls: list[str] | None) -> None:
+    """Фото услуги — только загруженные через /uploads этого API."""
+    for url in urls or []:
+        if not url.startswith("/uploads/") or len(url) > 1024:
+            raise HTTPException(422, "Фото послуги: очікується адреса /uploads/...")
+
+
 class ServiceCreateIn(ApiModel):
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
@@ -152,6 +165,7 @@ class ServiceCreateIn(ApiModel):
     price: Decimal = Field(ge=0)
     duration_minutes: int = Field(default=60, gt=0)
     status: ServiceStatus = ServiceStatus.ACTIVE
+    photo_urls: PhotoUrls = Field(default_factory=list)
     master_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
@@ -183,6 +197,7 @@ async def create_service(
     tenant_session: TenantSession,
 ) -> Envelope[ServiceOut]:
     await _validate_masters(master_session, salon_id, body.master_ids)
+    _check_photo_urls(body.photo_urls)
 
     service = Service(
         **body.model_dump(by_alias=False, exclude={"master_ids", "category_id"}),
@@ -218,6 +233,8 @@ class ServicePatchIn(ApiModel):
     price: Decimal | None = Field(default=None, ge=0)
     duration_minutes: int | None = Field(default=None, gt=0)
     status: ServiceStatus | None = None
+    # null — убрать все фото
+    photo_urls: PhotoUrls | None = None
     master_ids: list[uuid.UUID] | None = None
 
 
@@ -237,6 +254,9 @@ async def patch_service(
 
     updates = body.model_dump(exclude_unset=True, by_alias=False)
     master_ids = updates.pop("master_ids", None)
+    if "photo_urls" in updates:
+        updates["photo_urls"] = updates["photo_urls"] or []
+        _check_photo_urls(updates["photo_urls"])
     if "category_id" in updates:
         updates["category_id"] = await _category_id(tenant_session, updates["category_id"])
     changes = diff_fields(service, updates)

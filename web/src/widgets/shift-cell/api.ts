@@ -42,6 +42,8 @@ function useShiftsChanged() {
     void queryClient.invalidateQueries({ queryKey: shiftsKeys.all });
     void queryClient.invalidateQueries({ queryKey: ['schedule'] });
     void queryClient.invalidateQueries({ queryKey: ['records', 'daily-summary'] });
+    // «Поза зміною» у записей считается по смене
+    void queryClient.invalidateQueries({ queryKey: ['records', 'calendar'] });
   };
 }
 

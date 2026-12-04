@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { Empty, Input, Space, Spin, Tag, Typography } from 'antd';
+import { Empty, Flex, Image, Input, Space, Spin, Tag, Typography } from 'antd';
 import { useState } from 'react';
 
-import type { Schema } from '@/shared/api';
+import { mediaUrl, type Schema } from '@/shared/api';
 import { formatMoney } from '@/shared/lib';
 import { QueryErrorAlert } from '@/shared/ui';
 
@@ -97,13 +97,18 @@ export function ServiceStep({ slug, selectedId, onSelect }: ServiceStepProps) {
                     }}
                     extra={<Typography.Text strong>{formatMoney(s.price)}</Typography.Text>}
                   >
-                    <Typography.Text strong style={{ display: 'block' }}>
-                      {s.name}
-                    </Typography.Text>
-                    <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                      {formatDuration(s.duration_minutes)}
-                      {s.description ? ` · ${s.description}` : ''}
-                    </Typography.Text>
+                    <Flex gap={12} align="center">
+                      {s.photo_urls[0] && <ServicePhotos urls={s.photo_urls} name={s.name} />}
+                      <div style={{ minWidth: 0 }}>
+                        <Typography.Text strong style={{ display: 'block' }}>
+                          {s.name}
+                        </Typography.Text>
+                        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                          {formatDuration(s.duration_minutes)}
+                          {s.description ? ` · ${s.description}` : ''}
+                        </Typography.Text>
+                      </div>
+                    </Flex>
                   </ChoiceCard>
                 ))}
               </Space>
@@ -112,5 +117,28 @@ export function ServiceStep({ slug, selectedId, onSelect }: ServiceStepProps) {
         </>
       )}
     </>
+  );
+}
+
+/** Обложка услуги; по клику — все её фото (клик не выбирает услугу). */
+function ServicePhotos({ urls, name }: { urls: string[]; name: string }) {
+  return (
+    <div
+      role="presentation"
+      onClick={(e) => {
+        e.stopPropagation();
+      }}
+      style={{ flex: 'none' }}
+    >
+      <Image.PreviewGroup items={urls.map((u) => mediaUrl(u))}>
+        <Image
+          src={mediaUrl(urls[0])}
+          alt={name}
+          width={56}
+          height={56}
+          style={{ objectFit: 'cover', borderRadius: 8 }}
+        />
+      </Image.PreviewGroup>
+    </div>
   );
 }

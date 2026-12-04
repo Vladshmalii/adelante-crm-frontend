@@ -58,56 +58,93 @@ function SalonCard({ salon }: { salon: SalonItem }) {
 
   return (
     <div
-      role="link"
-      tabIndex={0}
-      onClick={open}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') open();
-      }}
       style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 12,
-        padding: '14px 16px',
-        cursor: 'pointer',
         borderRadius: token.borderRadiusLG,
         border: `1px solid ${token.colorBorderSecondary}`,
         background: token.colorBgContainer,
+        overflow: 'hidden',
       }}
     >
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <Flex align="center" gap={8} wrap>
-          <Typography.Text strong style={{ fontSize: 16 }}>
-            {salon.name}
-          </Typography.Text>
-          {salon.short_label && <Tag style={{ marginInlineEnd: 0 }}>{salon.short_label}</Tag>}
-        </Flex>
-        <Flex vertical gap={2} style={{ marginTop: 6 }}>
-          {address && (
-            <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              <EnvironmentOutlined /> {address}
+      <div
+        role="link"
+        tabIndex={0}
+        onClick={open}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') open();
+        }}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          padding: '14px 16px',
+          cursor: 'pointer',
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Flex align="center" gap={8} wrap>
+            <Typography.Text strong style={{ fontSize: 16 }}>
+              {salon.name}
             </Typography.Text>
-          )}
-          {hours && (
-            <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-              <ClockCircleOutlined /> {hours}
-            </Typography.Text>
-          )}
-          {salon.phone && (
-            // Звонок — без перехода к записи
-            <Typography.Link
-              href={`tel:${salon.phone}`}
-              style={{ fontSize: token.fontSizeSM, alignSelf: 'flex-start' }}
-              onClick={(e) => {
-                e.stopPropagation();
-              }}
-            >
-              <PhoneOutlined /> {formatPhone(salon.phone)}
-            </Typography.Link>
-          )}
-        </Flex>
+            {salon.short_label && <Tag style={{ marginInlineEnd: 0 }}>{salon.short_label}</Tag>}
+          </Flex>
+          <Flex vertical gap={2} style={{ marginTop: 6 }}>
+            {address && (
+              <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                <EnvironmentOutlined /> {address}
+              </Typography.Text>
+            )}
+            {hours && (
+              <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
+                <ClockCircleOutlined /> {hours}
+              </Typography.Text>
+            )}
+            {salon.phone && (
+              // Звонок — без перехода к записи
+              <Typography.Link
+                href={`tel:${salon.phone}`}
+                style={{ fontSize: token.fontSizeSM, alignSelf: 'flex-start' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                }}
+              >
+                <PhoneOutlined /> {formatPhone(salon.phone)}
+              </Typography.Link>
+            )}
+          </Flex>
+        </div>
+        <RightOutlined style={{ color: token.colorTextTertiary }} />
       </div>
-      <RightOutlined style={{ color: token.colorTextTertiary }} />
+      {address && <SalonMap address={address} name={salon.name} />}
+    </div>
+  );
+}
+
+/**
+ * Карта Google с адресом салона (встраивание по адресу, без ключа API) и ссылка «Маршрут»
+ * в приложение Карт.
+ */
+function SalonMap({ address, name }: { address: string; name: string }) {
+  const { token } = theme.useToken();
+  const query = encodeURIComponent(address);
+  return (
+    <div style={{ borderTop: `1px solid ${token.colorBorderSecondary}` }}>
+      <iframe
+        title={`${name} на карті`}
+        src={`https://maps.google.com/maps?q=${query}&z=16&output=embed`}
+        loading="lazy"
+        referrerPolicy="no-referrer-when-downgrade"
+        style={{ display: 'block', width: '100%', height: 200, border: 0 }}
+      />
+      <Flex justify="flex-end" style={{ padding: '6px 12px' }}>
+        <Typography.Link
+          href={`https://www.google.com/maps/dir/?api=1&destination=${query}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ fontSize: token.fontSizeSM }}
+        >
+          <EnvironmentOutlined /> Прокласти маршрут
+        </Typography.Link>
+      </Flex>
     </div>
   );
 }

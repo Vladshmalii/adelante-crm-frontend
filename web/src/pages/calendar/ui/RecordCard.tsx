@@ -62,7 +62,7 @@ export function RecordCard({ record, size = 'large', style, onClick }: RecordCar
     <div
       role="button"
       tabIndex={0}
-      aria-label={`${timeRange(record)} ${serviceNames(record)} ${record.client.name}`}
+      aria-label={`${timeRange(record)} ${serviceNames(record)} ${record.client?.name ?? ''}`}
       onClick={onClick}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onClick?.();
@@ -109,14 +109,15 @@ export function RecordCard({ record, size = 'large', style, onClick }: RecordCar
       >
         {serviceNames(record)}
       </div>
-      {size !== 'small' && (
+      {/* Запись без клиента — только услуга */}
+      {size !== 'small' && (guest ?? record.client) && (
         <div style={{ whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-          {guest ? `${guest} (Гість)` : record.client.name}
+          {guest ? `${guest} (Гість)` : record.client?.name}
         </div>
       )}
-      {size === 'large' && (
+      {size === 'large' && (record.visitorPhone ?? record.client?.phone) && (
         <Typography.Text type="secondary" style={{ fontSize: 'inherit', display: 'block' }}>
-          {formatPhone(record.visitorPhone ?? record.client.phone)}
+          {formatPhone(record.visitorPhone ?? record.client?.phone)}
         </Typography.Text>
       )}
       {size === 'large' && record.comment && (

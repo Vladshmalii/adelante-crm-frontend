@@ -12,7 +12,7 @@ import { App, Spin, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { errorMessage, type Schema } from '@/shared/api';
-import { formatMoney } from '@/shared/lib';
+import { formatMoney, recordTitle } from '@/shared/lib';
 import { useSessionStore } from '@/shared/session';
 import { QueryErrorAlert } from '@/shared/ui';
 import {
@@ -88,8 +88,8 @@ export function PaymentModal({
   const [uses, setUses] = useState<SubscriptionUse[]>([]);
   const salonId = useSessionStore((s) => s.salonId);
   const clientSubscriptions = useQuery({
-    ...clientSubscriptionsQueryOptions(record?.client.id ?? '', salonId ?? undefined),
-    enabled: !!record && !!salonId,
+    ...clientSubscriptionsQueryOptions(record?.client?.id ?? '', salonId ?? undefined),
+    enabled: !!record?.client && !!salonId,
   });
   const visitLines: VisitLine[] = (record?.services ?? []).flatMap((s) =>
     s.recordServiceId
@@ -103,7 +103,10 @@ export function PaymentModal({
       : [],
   );
   const productParams = useDebouncedProductParams(products);
-  const [sold, setSold] = useState<{ receiptId: string; client: { id: string; name: string } }>();
+  const [sold, setSold] = useState<{
+    receiptId: string;
+    client: { id: string; name: string } | null;
+  }>();
   const [key, setKey] = useState(newOperationKey);
   const { data: methods = [] } = useQuery({ ...paymentMethodsQueryOptions(), enabled: !!record });
   const checkout = useQuery({
@@ -153,7 +156,7 @@ export function PaymentModal({
   return (
     <>
       <ModalForm<FormValues>
-        title={record ? `Оплата візиту: ${record.client.name}` : 'Оплата візиту'}
+        title={record ? `Оплата візиту: ${recordTitle(record)}` : 'Оплата візиту'}
         open={!!record}
         width={620}
         formRef={formRef}
@@ -201,7 +204,7 @@ export function PaymentModal({
             if (certificates.length) {
               setSold({
                 receiptId: receipt.id,
-                client: { id: record.client.id, name: record.client.name },
+                client: record.client ? { id: record.client.id, name: record.client.name } : null,
               });
             }
             reset();
@@ -303,7 +306,7 @@ export function PaymentModal({
                       recordId: record?.id,
                       bonusRecordServiceIds: bonusIds,
                       subscriptionRecordServiceIds: uses.map((u) => u.recordServiceId),
-                      clientId: record?.client.id,
+                      clientId: record?.client?.id,
                       products: productsBody(products),
                     }}
                   />

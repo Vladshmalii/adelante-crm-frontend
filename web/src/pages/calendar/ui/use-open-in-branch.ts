@@ -12,7 +12,7 @@ export function useOpenInBranch() {
     switchSalon(salonId);
     void navigate({
       to: '/calendar',
-      search: { view: 'day', date: dayOf(startAt), recordId, step: 30, staff: 'all' },
+      search: { view: 'day', date: dayOf(startAt), recordId, staff: 'all' },
     });
   };
 }

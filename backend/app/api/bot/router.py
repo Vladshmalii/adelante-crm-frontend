@@ -183,8 +183,9 @@ class MasterRecordOut(BaseModel):
     start_at: datetime
     end_at: datetime
     status: RecordStatus
-    client_name: str
-    client_phone: str
+    # null — запись без клиента
+    client_name: str | None
+    client_phone: str | None
     visitor_name: str | None
     services: list[str]
     comment: str | None

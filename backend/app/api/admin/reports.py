@@ -326,6 +326,7 @@ async def _clients(
         await session.execute(
             select(Record.client_id, Record.start_at).where(
                 Record.status == RecordStatus.COMPLETED,
+                Record.client_id.is_not(None),
                 Record.start_at >= min(lookback, date_from),
                 Record.start_at < date_to,
             )
@@ -334,8 +335,9 @@ async def _clients(
     client_ids = {client_id for client_id, _ in rows}
     first_visit: dict[uuid.UUID, datetime] = {}
     if client_ids:
-        first_visit = dict(
-            (
+        first_visit = {
+            client_id: started
+            for client_id, started in (
                 await session.execute(
                     select(Record.client_id, func.min(Record.start_at))
                     .where(
@@ -345,7 +347,7 @@ async def _clients(
                     .group_by(Record.client_id)
                 )
             ).all()
-        )
+        }
 
     by_bucket: dict[date, set[uuid.UUID]] = defaultdict(set)
     in_period: set[uuid.UUID] = set()

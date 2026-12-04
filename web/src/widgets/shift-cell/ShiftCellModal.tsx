@@ -22,7 +22,7 @@ import { useState } from 'react';
 import { type ConflictRecord, conflictRecords, errorMessage, type Schema } from '@/shared/api';
 import { inSalonTz, recordStatusLabels } from '@/shared/lib';
 
-import { masterDayRecordsQueryOptions, useSaveShift } from '../api/shifts.api';
+import { masterDayRecordsQueryOptions, useSaveShift } from './api';
 import {
   type CellFormValues,
   cellBody,
@@ -31,7 +31,7 @@ import {
   hoursOutside,
   isPast,
   shiftFieldErrors,
-} from '../model/shifts';
+} from './model';
 
 type Row = Schema<'StaffShiftsOut'>;
 type Cell = Schema<'ShiftCellOut'>;
@@ -251,7 +251,7 @@ function DayRecords({ masterId, date }: { masterId: string; date: string }) {
             <Link to="/calendar" search={{ date, recordId: r.id }}>
               {inSalonTz(r.startAt).format('HH:mm')}–{inSalonTz(r.endAt).format('HH:mm')}
             </Link>
-            <span>{r.client.name}</span>
+            {r.client && <span>{r.client.name}</span>}
             <Typography.Text type="secondary">
               {r.services.map((s) => s.name).join(', ')} · {recordStatusLabels[r.status].text}
             </Typography.Text>

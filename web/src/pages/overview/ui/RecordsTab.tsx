@@ -11,6 +11,7 @@ import {
   recordStatusLabels,
   sourceLabels,
   toOptions,
+  recordTitle,
 } from '@/shared/lib';
 import { staffOptions, staffRefQueryOptions } from '@/shared/refs';
 import { DateRangeFilter, QueryErrorAlert } from '@/shared/ui';
@@ -47,9 +48,11 @@ export function RecordsTab({ search, setSearch }: TabProps) {
               setSearch({ recordId: r.id });
             }}
           >
-            {r.client.name}
+            {recordTitle(r)}
           </Typography.Link>
-          <Typography.Text type="secondary">{formatPhone(r.client.phone)}</Typography.Text>
+          {r.client && (
+            <Typography.Text type="secondary">{formatPhone(r.client.phone)}</Typography.Text>
+          )}
         </Space>
       ),
     },

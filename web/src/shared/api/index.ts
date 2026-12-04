@@ -1,4 +1,5 @@
 export { api, publicApi, refreshTokens } from './client';
+export { mediaUrl, uploadImage } from './uploads';
 export {
   ApiError,
   type ConflictRecord,

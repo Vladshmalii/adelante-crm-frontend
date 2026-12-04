@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
   Dropdown,
+  Image,
   InputNumber,
   Popconfirm,
   Select,
@@ -23,7 +24,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 
-import { errorMessage, type Schema } from '@/shared/api';
+import { errorMessage, mediaUrl, type Schema } from '@/shared/api';
 import { useViewer } from '@/shared/auth';
 import { formatMoney } from '@/shared/lib';
 import { QueryErrorAlert } from '@/shared/ui';
@@ -99,6 +100,17 @@ export function ServicesPage() {
         ) : (
           <Space>
             <Badge color={s.color ?? '#d9d9d9'} />
+            {s.photoUrls?.[0] && (
+              // Все фото услуги — листаются в просмотре
+              <Image.PreviewGroup items={s.photoUrls.map((u) => mediaUrl(u))}>
+                <Image
+                  src={mediaUrl(s.photoUrls[0])}
+                  width={32}
+                  height={32}
+                  style={{ objectFit: 'cover', borderRadius: 4 }}
+                />
+              </Image.PreviewGroup>
+            )}
             {can.services.manage ? (
               <Typography.Link
                 onClick={() => {

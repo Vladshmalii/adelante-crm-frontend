@@ -7,7 +7,7 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
-import { theme, Typography } from 'antd';
+import { theme, Tooltip, Typography } from 'antd';
 import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -72,6 +72,8 @@ interface DayGridProps {
   canDrop: (record: RecordItem, column: Column) => boolean;
   /** Можно ли создать запись кликом в колонке (очередь — только администратору). */
   canCreateIn: (column: Column) => boolean;
+  /** Клик по шапке мастера — смена на этот день (без перехода в «Графік роботи»). */
+  onEditShift?: (masterId: string) => void;
 }
 
 const windowsOf = (column: Column, date: string): Interval[] =>
@@ -173,40 +175,62 @@ export function DayGrid(props: DayGridProps) {
               borderBottom: `1px solid ${token.colorBorderSecondary}`,
             }}
           />
-          {columns.map((c) => (
-            <div
-              key={columnKey(c.id)}
-              style={{
-                position: 'sticky',
-                top: 0,
-                zIndex: 3,
-                background: token.colorBgContainer,
-                borderBottom: `1px solid ${token.colorBorderSecondary}`,
-                borderLeft: `1px solid ${token.colorBorderSecondary}`,
-                padding: '6px 10px',
-                overflow: 'hidden',
-              }}
-            >
-              <Typography.Text strong ellipsis style={{ display: 'block' }}>
-                {c.color && (
-                  <span
+          {columns.map((c) => {
+            const masterId = c.id;
+            const editShift =
+              props.onEditShift && masterId ? () => props.onEditShift?.(masterId) : undefined;
+            return (
+              <Tooltip
+                key={columnKey(c.id)}
+                title={editShift ? 'Змінити графік на цей день' : null}
+              >
+                <div
+                  role={editShift ? 'button' : undefined}
+                  tabIndex={editShift ? 0 : undefined}
+                  onClick={editShift}
+                  onKeyDown={(e) => {
+                    if (editShift && e.key === 'Enter') editShift();
+                  }}
+                  style={{
+                    cursor: editShift ? 'pointer' : undefined,
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 3,
+                    background: token.colorBgContainer,
+                    borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                    borderLeft: `1px solid ${token.colorBorderSecondary}`,
+                    padding: '6px 10px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <Typography.Text strong ellipsis style={{ display: 'block' }}>
+                    {c.color && (
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          width: 8,
+                          height: 8,
+                          borderRadius: 4,
+                          background: c.color,
+                          marginRight: 6,
+                        }}
+                      />
+                    )}
+                    {c.name}
+                  </Typography.Text>
+                  <Typography.Text
+                    type="secondary"
                     style={{
-                      display: 'inline-block',
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      background: c.color,
-                      marginRight: 6,
+                      fontSize: token.fontSizeSM,
+                      textDecoration: editShift ? 'underline dotted' : undefined,
                     }}
-                  />
-                )}
-                {c.name}
-              </Typography.Text>
-              <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-                {workLabel(c, date)}
-              </Typography.Text>
-            </div>
-          ))}
+                  >
+                    {workLabel(c, date)}
+                  </Typography.Text>
+                </div>
+              </Tooltip>
+            );
+          })}
 
           {/* Шкала времени */}
           <div

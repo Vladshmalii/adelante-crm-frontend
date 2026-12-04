@@ -11,11 +11,10 @@ import { canAccess, useViewer } from '@/shared/auth';
 import { shiftMarkLabels } from '@/shared/lib';
 import { QueryErrorAlert } from '@/shared/ui';
 
-import { shiftGridQueryOptions } from '../api/shifts.api';
+import { type OpenCell, ShiftCellModal, shiftGridQueryOptions } from '@/widgets/shift-cell';
 import type { ShiftsSearch } from '../model/search';
 import { isPast, mondayOf, periodDays, shiftHint, shiftText, todayInSalon } from '../model/shifts';
 import { FillShiftsModal } from './FillShiftsModal';
-import { type OpenCell, ShiftCellModal } from './ShiftCellModal';
 
 type Row = Schema<'StaffShiftsOut'>;
 type Cell = Schema<'ShiftCellOut'>;

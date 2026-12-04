@@ -11,7 +11,7 @@ import { App } from 'antd';
 
 import { errorMessage, type Schema } from '@/shared/api';
 import { staffOptions, staffRefQueryOptions } from '@/shared/refs';
-import { ColorInput } from '@/shared/ui';
+import { ColorInput, PhotosInput } from '@/shared/ui';
 
 import { useCreateService, useUpdateService } from '../api/services.mutations';
 import { serviceCategoriesQueryOptions } from '../api/services.queries';
@@ -54,7 +54,7 @@ export function ServiceFormModal({ open, onOpenChange, service }: ServiceFormMod
               categoryId: service.category.id,
               masterIds: service.masters?.map((m) => m.id) ?? [],
             }
-          : { durationMinutes: 60, status: 'active', masterIds: [] }
+          : { durationMinutes: 60, status: 'active', masterIds: [], photoUrls: [] }
       }
       submitter={{ searchConfig: { submitText: 'Зберегти', resetText: 'Скасувати' } }}
       onFinish={async (values) => {
@@ -118,6 +118,14 @@ export function ServiceFormModal({ open, onOpenChange, service }: ServiceFormMod
         options={staffOptions(masters)}
       />
       <ProFormTextArea name="description" label="Опис" colProps={{ span: 24 }} />
+      <ProForm.Item
+        name="photoUrls"
+        label="Фото"
+        tooltip="Показуються в онлайн-записі та в CRM; перше — головне"
+        colProps={{ span: 24 }}
+      >
+        <PhotosInput />
+      </ProForm.Item>
       <ProForm.Item name="color" label="Колір">
         <ColorInput />
       </ProForm.Item>

@@ -18,6 +18,7 @@ const service = (id: string, category: string) => ({
   description: null,
   price: '500.00',
   duration_minutes: 60,
+  photo_urls: [],
 });
 
 const slot = (utc: string) => ({ start_at: utc, label: '', master_ids: [] });

@@ -26,7 +26,7 @@ import {
   Typography,
 } from 'antd';
 
-import { errorMessage, type Schema } from '@/shared/api';
+import { errorMessage, mediaUrl, type Schema } from '@/shared/api';
 import { useViewer } from '@/shared/auth';
 import {
   formatDateTime,
@@ -37,6 +37,7 @@ import {
   paymentStatusLabels,
   recordStatusLabels,
   sourceLabels,
+  recordTitle,
 } from '@/shared/lib';
 import { ChangeDetails } from '@/shared/ui';
 import { discountSourceLabels, RecordLoyaltyBlock } from '@/widgets/loyalty';
@@ -118,7 +119,7 @@ export function RecordDetailsDrawer({
       onClose={onClose}
       size="min(1180px, 96vw)"
       destroyOnHidden
-      title={record ? `Запис: ${record.client.name}` : 'Запис'}
+      title={record ? `Запис: ${recordTitle(record)}` : 'Запис'}
       extra={
         record && (
           <Space>
@@ -359,7 +360,26 @@ function Actions({
 }
 
 function Client({ record }: { record: RecordDetail }) {
-  const { data: client } = useQuery(clientCardQueryOptions(record.client.id));
+  if (!record.client) {
+    return (
+      <Space orientation="vertical" size="middle" style={{ display: 'flex' }}>
+        <Typography.Text type="secondary">
+          Запис без клієнта. Додати клієнта можна в «Редагувати».
+        </Typography.Text>
+      </Space>
+    );
+  }
+  return <KnownClient record={record} client={record.client} />;
+}
+
+function KnownClient({
+  record,
+  client: ref,
+}: {
+  record: RecordDetail;
+  client: NonNullable<RecordDetail['client']>;
+}) {
+  const { data: client } = useQuery(clientCardQueryOptions(ref.id));
   const reminder = reminderStatus(record);
   return (
     <Space orientation="vertical" size="middle" style={{ display: 'flex' }}>
@@ -367,14 +387,14 @@ function Client({ record }: { record: RecordDetail }) {
         <Avatar size={40} icon={<UserOutlined />} />
         <div>
           <Typography.Text strong style={{ display: 'block' }}>
-            {record.client.name}
+            {ref.name}
           </Typography.Text>
           <Typography.Text copyable type="secondary">
-            {formatPhone(record.client.phone)}
+            {formatPhone(ref.phone)}
           </Typography.Text>
         </div>
       </Space>
-      <Link to="/clients" search={{ id: record.client.id }}>
+      <Link to="/clients" search={{ id: ref.id }}>
         Профіль клієнта
       </Link>
       {(record.visitorName ?? record.visitorPhone) && (
@@ -408,7 +428,7 @@ function Client({ record }: { record: RecordDetail }) {
           />
         </>
       )}
-      <RecordLoyaltyBlock clientId={record.client.id} />
+      <RecordLoyaltyBlock clientId={ref.id} />
       <Typography.Text type={reminder.type}>Нагадування — {reminder.text}</Typography.Text>
     </Space>
   );
@@ -447,7 +467,7 @@ function Photos({ record }: { record: RecordDetail }) {
         {record.photos.map((photo) => (
           <Image
             key={photo.id}
-            src={photo.url}
+            src={mediaUrl(photo.url)}
             width={110}
             height={110}
             style={{ objectFit: 'cover' }}

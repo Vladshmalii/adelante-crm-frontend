@@ -8,9 +8,10 @@ import {
 import { ProLayout } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link, type LinkProps, useLocation, useNavigate } from '@tanstack/react-router';
-import { Button, ConfigProvider, Dropdown } from 'antd';
+import { Button, ConfigProvider, Dropdown, Flex } from 'antd';
 import { type ReactNode, useEffect } from 'react';
 
+import { mediaUrl } from '@/shared/api';
 import { canAccess, meQueryOptions, useViewer } from '@/shared/auth';
 import { usePreferencesStore } from '@/shared/preferences';
 import { useSessionStore } from '@/shared/session';
@@ -20,6 +21,7 @@ import { NotificationsBell } from '@/widgets/notifications';
 
 import { GlobalSearch } from './GlobalSearch';
 import { SalonSwitcher } from './SalonSwitcher';
+import { TodayButton } from './TodayButton';
 
 import { menuItems } from './menu';
 
@@ -59,7 +61,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
       location={{ pathname }}
       // Слева в шапке вместо логотипа и названия — текущий салон (выбор или название).
       // На мобильном ProLayout эту часть не рисует — там салон уходит в действия справа.
-      headerTitleRender={() => <SalonSwitcher />}
+      headerTitleRender={() => (
+        <Flex align="center" gap={8}>
+          <SalonSwitcher />
+          <TodayButton />
+        </Flex>
+      )}
       collapsed={siderCollapsed}
       onCollapse={setSiderCollapsed}
       // Мини-календарь с загрузкой дней и «Додати запис» — над меню; в свёрнутом меню не помещается.
@@ -79,6 +86,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       }
       actionsRender={({ isMobile }) => [
         isMobile && <SalonSwitcher key="salon" />,
+        isMobile && <TodayButton key="today" compact />,
         <GlobalSearch key="search" />,
         <NotificationsBell key="bell" />,
         <Button
@@ -90,7 +98,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         />,
       ]}
       avatarProps={{
-        src: me.avatarUrl ?? undefined,
+        src: mediaUrl(me.avatarUrl),
         title: me.name,
         size: 'small',
         render: (_, avatar) => (

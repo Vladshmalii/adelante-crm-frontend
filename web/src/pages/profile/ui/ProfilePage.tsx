@@ -18,7 +18,7 @@ import {
   theme,
 } from 'antd';
 
-import { errorMessage, type Schema } from '@/shared/api';
+import { errorMessage, mediaUrl, type Schema } from '@/shared/api';
 import { meQueryOptions } from '@/shared/auth';
 import {
   formatDate,
@@ -82,7 +82,7 @@ export function ProfilePage() {
               >
                 <Avatar
                   size={88}
-                  src={me.avatarUrl ?? undefined}
+                  src={mediaUrl(me.avatarUrl)}
                   icon={<CameraOutlined />}
                   style={{ cursor: 'pointer' }}
                 >

@@ -3,6 +3,7 @@ import { App, Form, Input, Modal, Typography, Upload, type UploadFile } from 'an
 import { useState } from 'react';
 
 import { errorMessage, type Schema } from '@/shared/api';
+import { recordTitle } from '@/shared/lib';
 
 import { uploadPhoto, useCompleteRecord } from '../api/calendar.mutations';
 
@@ -34,7 +35,7 @@ export function CompleteVisitModal({ record, onClose }: CompleteVisitModalProps)
 
   return (
     <Modal
-      title={record ? `Завершення візиту: ${record.client.name}` : ''}
+      title={record ? `Завершення візиту: ${recordTitle(record)}` : ''}
       open={!!record}
       onCancel={() => {
         reset();

@@ -20,6 +20,7 @@ import { useState } from 'react';
 
 import { errorMessage, type Schema } from '@/shared/api';
 import { formatDate } from '@/shared/lib';
+import { useFillShifts } from '@/widgets/shift-cell';
 import {
   defaultWeek,
   WEEKDAYS,
@@ -27,7 +28,6 @@ import {
   WeekScheduleEditor,
 } from '@/widgets/week-schedule';
 
-import { useFillShifts } from '../api/shifts.api';
 import { todayInSalon, toTime } from '../model/shifts';
 
 type Row = Schema<'StaffShiftsOut'>;

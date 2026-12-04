@@ -48,8 +48,12 @@ def ensure_own_record(user: AuthenticatedUser, record: Record) -> None:
         raise HTTPException(404, "Запис не знайдено")
 
 
-def own_client_ids(master_id: uuid.UUID) -> Select[uuid.UUID]:
-    return select(Record.client_id).where(Record.master_id == master_id).distinct()
+def own_client_ids(master_id: uuid.UUID) -> Select[tuple[uuid.UUID | None]]:
+    return (
+        select(Record.client_id)
+        .where(Record.master_id == master_id, Record.client_id.is_not(None))
+        .distinct()
+    )
 
 
 async def ensure_own_client(

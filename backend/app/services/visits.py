@@ -116,8 +116,9 @@ async def complete_record(
         record.internal_notes = (
             f"{record.internal_notes}\n{notes}" if record.internal_notes else notes
         )
-    # Одноразовый токен для отзыва
-    record.review_token = uuid.uuid4()
+    # Одноразовый токен для отзыва (отзыв просим только у известного клиента)
+    if record.client_id is not None:
+        record.review_token = uuid.uuid4()
 
     for url in photo_urls:
         tenant_session.add(RecordPhoto(record_id=record.id, url=url, uploaded_by=author_id))
@@ -358,7 +359,7 @@ async def create_receipt(
                 method,
                 rest,
                 "services" if record else "sales",
-                f"Оплата візиту: {record.client_name}" if record else f"Чек {receipt.number}",
+                f"Оплата візиту: {record.label}" if record else f"Чек {receipt.number}",
             )
     await tenant_session.flush()
     # receipt.payments — lazy="selectin"; на только что созданном объекте
@@ -547,6 +548,8 @@ def check_subscription_uses(
 ) -> dict[uuid.UUID, uuid.UUID]:
     """Строки, оплачиваемые абонементом: из этой записи и не бонусные (422)."""
     uses = uses or {}
+    if uses and record.client_id is None:
+        raise InvalidSale("Абонемент можна використати лише в записі з клієнтом")
     if set(uses) - {s.id for s in record.services}:
         raise InvalidSale("Рядок, оплачений абонементом, не належить цьому запису")
     if set(uses) & bonus_ids:

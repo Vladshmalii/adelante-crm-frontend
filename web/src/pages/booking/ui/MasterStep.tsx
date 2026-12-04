@@ -2,7 +2,7 @@ import { TeamOutlined, UserOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Avatar, Col, Empty, Row, Spin, theme, Typography } from 'antd';
 
-import type { Schema } from '@/shared/api';
+import { mediaUrl, type Schema } from '@/shared/api';
 import { QueryErrorAlert } from '@/shared/ui';
 
 import { mastersQueryOptions } from '../api/booking.api';
@@ -66,7 +66,7 @@ export function MasterStep({ slug, service, selectedId, onSelect }: MasterStepPr
                   avatar={
                     <Avatar
                       size={48}
-                      src={m.avatar_url ?? undefined}
+                      src={mediaUrl(m.avatar_url)}
                       icon={<UserOutlined />}
                       style={avatarStyle}
                     />

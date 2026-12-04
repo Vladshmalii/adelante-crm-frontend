@@ -30,3 +30,4 @@ export {
   sourceLabels,
 } from './record-labels';
 export { shiftMarkLabels } from './shift-labels';
+export { recordTitle } from './record-title';
