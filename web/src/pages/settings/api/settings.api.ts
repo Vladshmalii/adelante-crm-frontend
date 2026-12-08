@@ -8,6 +8,7 @@ export const settingsKeys = {
   schedule: ['settings', 'schedule'] as const,
   notifications: ['settings', 'notifications'] as const,
   sms: ['settings', 'sms'] as const,
+  telegramBot: ['settings', 'telegram-bot'] as const,
   travel: ['settings', 'travel-times'] as const,
 };
 
@@ -122,5 +123,36 @@ export function useCheckSmsSettings() {
   return useMutation({
     mutationFn: async (body: Schema<'SmsCheckIn'>) =>
       unwrap(await api.POST('/api/admin/v1/settings/sms/check', { body })).data,
+  });
+}
+
+/** Telegram-бот сети (только суперюзер): токен отдаётся маской. */
+export const telegramBotQueryOptions = () =>
+  queryOptions({
+    queryKey: settingsKeys.telegramBot,
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/api/admin/v1/telegram/bot', { signal })).data,
+  });
+
+/** Новый токен: бекенд проверяет его через getMe и сохраняет имя бота. */
+export function useSaveTelegramBot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (token: string) =>
+      unwrap(await api.PUT('/api/admin/v1/telegram/bot', { body: { token } })).data,
+    onSuccess: (value) => {
+      queryClient.setQueryData(settingsKeys.telegramBot, value);
+    },
+  });
+}
+
+/** Убрать токен из CRM — бот вернётся к токену из окружения сервера. */
+export function useDeleteTelegramBot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.DELETE('/api/admin/v1/telegram/bot')).data,
+    onSuccess: (value) => {
+      queryClient.setQueryData(settingsKeys.telegramBot, value);
+    },
   });
 }

@@ -18,7 +18,8 @@ from decimal import Decimal
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -38,7 +39,7 @@ from app.models.master import (
     SubscriptionUnitKind,
 )
 from app.models.shard import AuditAction, Record, RecordStatus
-from app.services import ledger, loyalty
+from app.services import ledger, loyalty, telegram_bot
 from app.services.audit import write_audit
 from app.services.phones import phone_prefilter, same_phone
 from app.tenancy.deps import MasterSession
@@ -147,6 +148,65 @@ async def link_telegram(
                 logger.warning("Telegram %s уже привязан в %s", body.telegram_user_id, model)
     await master_session.flush()
     return await identify(body.telegram_user_id, master_session)
+
+
+class LinkCodeRequest(BaseModel):
+    code: str = Field(max_length=64)
+    telegram_user_id: int
+
+
+@router.post("/link-telegram-code", response_model=IdentifyOut)
+async def link_telegram_code(
+    body: LinkCodeRequest, request: Request, master_session: MasterSession
+) -> IdentifyOut:
+    """Привязка сотрудника по одноразовой ссылке из профиля CRM (start=link_<код>).
+
+    Код одноразовый: используется сразу, повтор — 404. Этот Telegram, привязанный
+    к другому сотруднику той же таблицы, от него отвязывается.
+    """
+    try:
+        owner = await request.app.state.redis.getdel(telegram_bot.link_key(body.code))
+    except RedisError:
+        raise HTTPException(503, "Спробуйте пізніше") from None
+    if not owner:
+        raise HTTPException(404, "Посилання недійсне або прострочене")
+    role, _, raw_id = str(owner).partition(":")
+    person_id = uuid.UUID(raw_id)
+    person: Administrator | Master | None
+    previous: Administrator | Master | None
+    if role == "administrator":
+        person = await master_session.get(Administrator, person_id)
+        previous = await master_session.scalar(
+            select(Administrator).where(Administrator.telegram_user_id == body.telegram_user_id)
+        )
+    else:
+        person = await master_session.get(Master, person_id)
+        previous = await master_session.scalar(
+            select(Master).where(Master.telegram_user_id == body.telegram_user_id)
+        )
+    if person is None or not person.is_active:
+        raise HTTPException(404, "Обліковий запис недоступний")
+    if previous is not None and previous.id != person.id:
+        logger.info("Telegram перенесено з %s на %s (%s)", previous.id, person.id, role)
+        previous.telegram_user_id = None
+        await master_session.flush()
+    person.telegram_user_id = body.telegram_user_id
+    await master_session.flush()
+    return await identify(body.telegram_user_id, master_session)
+
+
+class BotConfigOut(BaseModel):
+    token: str | None
+    username: str | None
+
+
+@router.get("/config", response_model=BotConfigOut)
+async def bot_config(master_session: MasterSession) -> BotConfigOut:
+    """Токен бота для процесса aiogram: из CRM, иначе из окружения (он сам себе fallback)."""
+    config = await telegram_bot.effective(master_session)
+    if config is None:
+        return BotConfigOut(token=None, username=None)
+    return BotConfigOut(token=config.token, username=config.username)
 
 
 @router.post("/clients/link-telegram", response_model=IdentifyOut, deprecated=True)

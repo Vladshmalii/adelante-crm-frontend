@@ -75,6 +75,46 @@ export interface paths {
         patch: operations["patch_me_api_admin_v1_auth_me_patch"];
         trace?: never;
     };
+    "/api/admin/v1/auth/me/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Telegram
+         * @description Отвязать свой Telegram: уведомления в бот приходить перестанут.
+         */
+        delete: operations["unlink_telegram_api_admin_v1_auth_me_telegram_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/auth/me/telegram-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Telegram Link
+         * @description Одноразовая ссылка привязки своего Telegram (работает, даже если номер другой).
+         */
+        post: operations["create_telegram_link_api_admin_v1_auth_me_telegram_link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -2651,6 +2691,31 @@ export interface paths {
         patch: operations["patch_type_api_admin_v1_subscriptions_types__type_id__patch"];
         trace?: never;
     };
+    "/api/admin/v1/telegram/bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Bot */
+        get: operations["get_bot_api_admin_v1_telegram_bot_get"];
+        /**
+         * Put Bot
+         * @description Новый токен: проверка getMe → сохранение. Бот и воркер подхватят его за минуту.
+         */
+        put: operations["put_bot_api_admin_v1_telegram_bot_put"];
+        post?: never;
+        /**
+         * Delete Bot
+         * @description Убрать токен из CRM — бот вернётся к токену из окружения (если он задан).
+         */
+        delete: operations["delete_bot_api_admin_v1_telegram_bot_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/uploads": {
         parameters: {
             query?: never;
@@ -2949,6 +3014,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bot/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bot Config
+         * @description Токен бота для процесса aiogram: из CRM, иначе из окружения (он сам себе fallback).
+         */
+        get: operations["bot_config_api_bot_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bot/identify": {
         parameters: {
             query?: never;
@@ -2987,6 +3072,29 @@ export interface paths {
          *     напоминания. Ответ — как у /identify (старшая роль).
          */
         post: operations["link_telegram_api_bot_link_telegram_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bot/link-telegram-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Telegram Code
+         * @description Привязка сотрудника по одноразовой ссылке из профиля CRM (start=link_<код>).
+         *
+         *     Код одноразовый: используется сразу, повтор — 404. Этот Telegram, привязанный
+         *     к другому сотруднику той же таблицы, от него отвязывается.
+         */
+        post: operations["link_telegram_code_api_bot_link_telegram_code_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3552,6 +3660,13 @@ export interface components {
              * Format: date-time
              */
             start_at: string;
+        };
+        /** BotConfigOut */
+        BotConfigOut: {
+            /** Token */
+            token: string | null;
+            /** Username */
+            username: string | null;
         };
         /** BranchOut */
         BranchOut: {
@@ -5290,6 +5405,16 @@ export interface components {
             data: components["schemas"]["SummaryOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[TelegramBotOut] */
+        Envelope_TelegramBotOut_: {
+            data: components["schemas"]["TelegramBotOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[TelegramLinkOut] */
+        Envelope_TelegramLinkOut_: {
+            data: components["schemas"]["TelegramLinkOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[TokenPairOut] */
         Envelope_TokenPairOut_: {
             data: components["schemas"]["TokenPairOut"];
@@ -5679,6 +5804,13 @@ export interface components {
             name: string | null;
             /** Threshold */
             threshold: string;
+        };
+        /** LinkCodeRequest */
+        LinkCodeRequest: {
+            /** Code */
+            code: string;
+            /** Telegram User Id */
+            telegram_user_id: number;
         };
         /** LinkTelegramRequest */
         LinkTelegramRequest: {
@@ -8449,6 +8581,31 @@ export interface components {
             records: components["schemas"]["MetricOut"];
             revenue: components["schemas"]["MetricOut"] | null;
         };
+        /** TelegramBotOut */
+        TelegramBotOut: {
+            /** Configured */
+            configured: boolean;
+            /** Source */
+            source: ("crm" | "env") | null;
+            /** Tokenmask */
+            tokenMask: string | null;
+            /** Url */
+            url: string | null;
+            /** Username */
+            username: string | null;
+        };
+        /** TelegramBotPutIn */
+        TelegramBotPutIn: {
+            /** Token */
+            token: string;
+        };
+        /** TelegramLinkOut */
+        TelegramLinkOut: {
+            /** Expiresinseconds */
+            expiresInSeconds: number;
+            /** Url */
+            url: string;
+        };
         /** TokenPairOut */
         TokenPairOut: {
             /** Accesstoken */
@@ -8807,6 +8964,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlink_telegram_api_admin_v1_auth_me_telegram_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_MeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_telegram_link_api_admin_v1_auth_me_telegram_link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TelegramLinkOut_"];
                 };
             };
         };
@@ -14486,6 +14692,97 @@ export interface operations {
             };
         };
     };
+    get_bot_api_admin_v1_telegram_bot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TelegramBotOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_bot_api_admin_v1_telegram_bot_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramBotPutIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TelegramBotOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_bot_api_admin_v1_telegram_bot_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TelegramBotOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_file_api_admin_v1_uploads_post: {
         parameters: {
             query?: never;
@@ -15018,6 +15315,37 @@ export interface operations {
             };
         };
     };
+    bot_config_api_bot_config_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     identify_api_bot_identify_get: {
         parameters: {
             query: {
@@ -15063,6 +15391,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LinkTelegramRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentifyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_telegram_code_api_bot_link_telegram_code_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkCodeRequest"];
             };
         };
         responses: {

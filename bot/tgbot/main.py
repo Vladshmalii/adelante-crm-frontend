@@ -11,7 +11,11 @@ Celery-воркер backend'а напрямую в Telegram API — этот п�
 - мастеру — его записи на сегодня или на выбранную дату;
 - администратору — только уведомления от воркера.
 Узнаёт пользователя по контакту: телефон ищется среди администраторов,
-мастеров и клиентов.
+мастеров и клиентов. Сотрудник может привязаться и по одноразовой ссылке из
+профиля CRM (/start link_<код>) — номер тогда не важен.
+
+Токен бота вводит суперюзер в CRM; процесс берёт его у backend'а и раз в
+token_check_interval проверяет — сменился, перезапускает polling с новым.
 """
 
 import asyncio
@@ -25,11 +29,12 @@ from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import httpx
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     CallbackQuery,
     Contact,
@@ -44,6 +49,7 @@ from aiogram.types import (
 from tgbot.api_client import BackendClient
 from tgbot.config import get_settings
 
+logger = logging.getLogger(__name__)
 router = Router()
 
 TZ = ZoneInfo("Europe/Kyiv")
@@ -190,6 +196,27 @@ async def greet(message: Message, backend: BackendClient, identity: dict[str, An
             "нижче. Записатися можна на сайті.",
             reply_markup=CONTACT_KEYBOARD,
         )
+
+
+LINK_PREFIX = "link_"
+
+
+@router.message(CommandStart(deep_link=True))
+async def cmd_start_link(message: Message, command: CommandObject, backend: BackendClient) -> None:
+    """/start с параметром: ссылка привязки сотрудника из профиля CRM."""
+    args = command.args or ""
+    if args.startswith(LINK_PREFIX):
+        identity = await backend.link_by_code(args[len(LINK_PREFIX) :], message.from_user.id)
+        if identity is None:
+            await message.answer(
+                "Посилання недійсне або прострочене. Створіть нове в профілі CRM "
+                "(«Підключити Telegram»)."
+            )
+        else:
+            await message.answer("Telegram підключено до CRM ✅")
+            await greet(message, backend, identity)
+            return
+    await greet(message, backend, await backend.identify(message.from_user.id))
 
 
 @router.message(CommandStart())
@@ -446,21 +473,57 @@ async def cmd_help(message: Message) -> None:
     )
 
 
+async def current_token(backend: BackendClient) -> str | None:
+    """Токен из CRM (через backend), иначе ADELANTE_TELEGRAM_BOT_TOKEN этого процесса."""
+    try:
+        token = await backend.bot_token()
+    except httpx.HTTPError as exc:
+        logger.warning("Токен бота: backend недоступний (%s)", type(exc).__name__)
+        token = None
+    return token or get_settings().telegram_bot_token or None
+
+
+async def watch_token(
+    dp: Dispatcher, backend: BackendClient, token: str, state: dict[str, bool]
+) -> None:
+    """Сменили токен в CRM — останавливаем polling, main() поднимет бот с новым."""
+    interval = get_settings().token_check_interval
+    while True:
+        await asyncio.sleep(interval)
+        new = await current_token(backend)
+        if new and new != token:
+            logger.info("Токен бота змінено в CRM — перезапуск")
+            state["reload"] = True
+            with contextlib.suppress(RuntimeError):
+                await dp.stop_polling()
+            return
+
+
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stdout)
-    settings = get_settings()
-
-    bot = Bot(
-        token=settings.telegram_bot_token,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
     backend = BackendClient()
-
     dp = Dispatcher(backend=backend)
     dp.include_router(router)
 
     try:
-        await dp.start_polling(bot)
+        while True:
+            token = await current_token(backend)
+            if token is None:
+                logger.warning("Токен бота не задано ні в CRM, ні в оточенні — чекаю")
+                await asyncio.sleep(get_settings().token_check_interval)
+                continue
+            bot = Bot(token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+            state = {"reload": False}
+            watcher = asyncio.create_task(watch_token(dp, backend, token, state))
+            try:
+                await dp.start_polling(bot)
+            finally:
+                watcher.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await watcher
+            # Остановка сигналом (SIGTERM/SIGINT) — выходим; сменой токена — новый круг
+            if not state["reload"]:
+                break
     finally:
         await backend.close()
 

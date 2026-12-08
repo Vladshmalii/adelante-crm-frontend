@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-export const SETTINGS_TABS = ['salon', 'schedule', 'notifications', 'branches'] as const;
+export const SETTINGS_TABS = [
+  'salon',
+  'schedule',
+  'notifications',
+  'branches',
+  'telegram',
+] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /**

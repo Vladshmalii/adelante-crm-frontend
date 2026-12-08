@@ -40,6 +40,24 @@ class BackendClient:
         response.raise_for_status()
         return response.json()
 
+    async def link_by_code(self, code: str, telegram_user_id: int) -> dict[str, Any] | None:
+        """Привязка по одноразовой ссылке из профиля CRM; None — ссылка недействительна."""
+        response = await self._client.post(
+            "/api/bot/link-telegram-code",
+            json={"code": code, "telegram_user_id": telegram_user_id},
+        )
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()
+
+    async def bot_token(self) -> str | None:
+        """Текущий токен бота: из CRM, иначе из окружения backend'а."""
+        response = await self._client.get("/api/bot/config")
+        response.raise_for_status()
+        token = response.json().get("token")
+        return str(token) if token else None
+
     async def salons(self) -> list[dict[str, Any]]:
         """Салоны со ссылками на сайт записи."""
         response = await self._client.get("/api/bot/salons")

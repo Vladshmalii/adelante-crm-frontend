@@ -1,38 +1,17 @@
-import { CameraOutlined, CheckCircleFilled, SendOutlined } from '@ant-design/icons';
+import { CameraOutlined } from '@ant-design/icons';
 import { PageContainer, ProCard, ProForm, ProFormText } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import {
-  Alert,
-  App,
-  Avatar,
-  Button,
-  Col,
-  Descriptions,
-  Flex,
-  Row,
-  Space,
-  Tag,
-  Typography,
-  Upload,
-  theme,
-} from 'antd';
+import { App, Avatar, Col, Descriptions, Flex, Row, Space, Tag, Typography, Upload } from 'antd';
 
 import { errorMessage, mediaUrl, type Schema } from '@/shared/api';
 import { meQueryOptions } from '@/shared/auth';
-import {
-  formatDate,
-  formatMoney,
-  formatPhone,
-  genderLabels,
-  isValidPhone,
-  roleLabels,
-} from '@/shared/lib';
-import { env } from '@/shared/config';
+import { formatDate, formatMoney, genderLabels, isValidPhone, roleLabels } from '@/shared/lib';
 import { useSessionStore } from '@/shared/session';
 import { PhoneInput } from '@/shared/ui';
 
 import { uploadFile, useUpdateMe } from '../api/profile.mutations';
+import { TelegramCard } from './TelegramCard';
 
 type Contacts = Schema<'MePatchIn'>;
 
@@ -53,7 +32,6 @@ const emptyToNull = (v?: string | null) => (v?.trim() ? v : null);
 export function ProfilePage() {
   const { data: me } = useSuspenseQuery(meQueryOptions);
   const { message } = App.useApp();
-  const { token } = theme.useToken();
   const update = useUpdateMe();
   const salonId = useSessionStore((s) => s.salonId);
   const fullName = [me.lastName, me.firstName, me.middleName].filter(Boolean).join(' ');
@@ -192,38 +170,7 @@ export function ProfilePage() {
             </ProForm>
           </ProCard>
 
-          <ProCard title="Telegram" variant="outlined" style={{ marginTop: 16 }}>
-            {me.telegramLinked ? (
-              <Space>
-                <CheckCircleFilled style={{ color: token.colorSuccess }} />
-                Telegram підключено — сповіщення про записи приходять у бот.
-              </Space>
-            ) : (
-              <Alert
-                type="info"
-                showIcon
-                title="Telegram не підключено"
-                description={
-                  <>
-                    Відкрийте бот і натисніть «Поділитися контактом» — прив'язка відбувається за
-                    номером телефону{me.phone ? ` ${formatPhone(me.phone)}` : ''}. Номер у Telegram
-                    має збігатися з телефоном у профілі.
-                  </>
-                }
-                action={
-                  <Button
-                    type="primary"
-                    icon={<SendOutlined />}
-                    href={env.telegramBotUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Відкрити бот
-                  </Button>
-                }
-              />
-            )}
-          </ProCard>
+          <TelegramCard me={me} />
         </Col>
       </Row>
     </PageContainer>

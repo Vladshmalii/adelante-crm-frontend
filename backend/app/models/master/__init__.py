@@ -43,6 +43,7 @@ from app.models.master.network import (
     ServiceLink,
     ordered_pair,
 )
+from app.models.master.network_setting import NetworkSetting
 from app.models.master.salon import Salon, SalonStatus
 from app.models.master.staff import (
     Administrator,
@@ -97,6 +98,7 @@ __all__ = [
     "LoyaltyDiscountLevel",
     "Master",
     "MasterTravelOverride",
+    "NetworkSetting",
     "ReminderChannel",
     "Salon",
     "SalonStatus",

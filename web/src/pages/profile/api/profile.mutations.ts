@@ -25,3 +25,21 @@ export async function uploadFile(file: File): Promise<string> {
     }),
   ).data.url;
 }
+
+/** Одноразовая ссылка привязки Telegram: t.me/<бот>?start=link_<код>, живёт 10 минут. */
+export function useTelegramLink() {
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST('/api/admin/v1/auth/me/telegram-link')).data,
+  });
+}
+
+/** Отвязать свой Telegram — уведомления в бот приходить перестанут. */
+export function useUnlinkTelegram() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.DELETE('/api/admin/v1/auth/me/telegram')).data,
+    onSuccess: (me) => {
+      queryClient.setQueryData(meQueryOptions.queryKey, me);
+    },
+  });
+}

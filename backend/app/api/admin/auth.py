@@ -20,6 +20,7 @@ from app.config import Settings, get_settings
 from app.models.base import Gender
 from app.models.master import Administrator, Master
 from app.models.shard import StaffProfile, StaffStatus
+from app.services import telegram_bot
 from app.tenancy.deps import SALON_HEADER, MasterSession, get_registry
 from app.tenancy.registry import EngineRegistry, SalonNotFound, SalonSuspended
 from app.timeutils import SALON_TZ_NAME
@@ -363,4 +364,51 @@ async def patch_me(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Обліковий запис недоступний")
     for field, value in body.model_dump(exclude_unset=True, by_alias=False).items():
         setattr(person, field, value)
+    return Envelope(data=await _me_out(person, user, registry, salon_id))
+
+
+# --- Telegram: привязка по одноразовой ссылке (docs/telegram-bot.md) -------------
+
+
+class TelegramLinkOut(ApiModel):
+    # t.me/<бот>?start=link_<код> — открыть в Telegram и нажать «Старт»
+    url: str
+    expires_in_seconds: int
+
+
+@router.post("/me/telegram-link", response_model=Envelope[TelegramLinkOut])
+async def create_telegram_link(
+    user: CurrentAccountUser, master_session: MasterSession, request: Request
+) -> Envelope[TelegramLinkOut]:
+    """Одноразовая ссылка привязки своего Telegram (работает, даже если номер другой)."""
+    person = await _load_account(master_session, user.id, user.role)
+    if person is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Обліковий запис недоступний")
+    config = await telegram_bot.effective(master_session)
+    if config is None or config.url is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Telegram-бот ще не налаштований")
+    code = telegram_bot.new_link_code()
+    try:
+        await request.app.state.redis.set(
+            telegram_bot.link_key(code), f"{user.role}:{person.id}", ex=telegram_bot.LINK_TTL
+        )
+    except RedisError:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Спробуйте пізніше") from None
+    url = telegram_bot.link_url(config, code)
+    assert url is not None
+    return Envelope(data=TelegramLinkOut(url=url, expires_in_seconds=telegram_bot.LINK_TTL))
+
+
+@router.delete("/me/telegram", response_model=Envelope[MeOut])
+async def unlink_telegram(
+    user: CurrentAccountUser,
+    master_session: MasterSession,
+    registry: Annotated[EngineRegistry, Depends(get_registry)],
+    salon_id: OptionalSalonId = None,
+) -> Envelope[MeOut]:
+    """Отвязать свой Telegram: уведомления в бот приходить перестанут."""
+    person = await _load_account(master_session, user.id, user.role)
+    if person is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Обліковий запис недоступний")
+    person.telegram_user_id = None
     return Envelope(data=await _me_out(person, user, registry, salon_id))

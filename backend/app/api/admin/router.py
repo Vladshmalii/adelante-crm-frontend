@@ -26,6 +26,7 @@ from app.api.admin.settings import router as settings_router
 from app.api.admin.shifts import router as shifts_router
 from app.api.admin.staff import router as staff_router
 from app.api.admin.subscriptions import router as subscriptions_router
+from app.api.admin.telegram import router as telegram_router
 
 router = APIRouter(prefix="/api/admin/v1")
 
@@ -54,3 +55,4 @@ router.include_router(imports_router)
 router.include_router(reports_router)
 router.include_router(settings_router)
 router.include_router(shifts_router)
+router.include_router(telegram_router)

@@ -1,7 +1,8 @@
 """Отправка сообщений в Telegram из воркеров.
 
 Один бот платформы (решение от 25.08.2026): уведомления шлёт сам воркер
-через Bot API по HTTP; процесс aiogram остаётся чисто интерактивным.
+через Bot API по HTTP; процесс aiogram остаётся чисто интерактивным. Токен —
+из CRM (network_settings, кэш на минуту), иначе ADELANTE_TELEGRAM_BOT_TOKEN.
 
 Токен бота входит в URL запроса — он не должен попадать в логи: логгер
 httpx приглушён, ошибки пересобираются без URL. Повторять имеет смысл только
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from app.config import get_settings
+from app.services.telegram_bot import token_sync
 
 _API_URL = "https://api.telegram.org/bot{token}/sendMessage"
 
@@ -43,10 +44,11 @@ def deliver(chat_id: int, text: str) -> TelegramResult:
 
     Временные сбои — TelegramTemporaryError (задача уходит на повтор).
     """
-    settings = get_settings()
+    from workers import db
+
     try:
         response = httpx.post(
-            _API_URL.format(token=settings.telegram_bot_token),
+            _API_URL.format(token=token_sync(db.master_session)),
             json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
             timeout=10.0,
         )
