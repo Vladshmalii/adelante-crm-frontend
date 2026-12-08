@@ -1,4 +1,4 @@
-"""SMS без БД: текст напоминания, номер получателя, провайдеры (TurboSMS — на моках HTTP)."""
+"""SMS без БД: текст напоминания, номер получателя, провайдеры (AlphaSMS — на моках HTTP)."""
 
 import json
 import logging
@@ -13,8 +13,8 @@ from app.notifications.sms import (
     DeliveryStatus,
     SmsPermanentError,
     SmsTemporaryError,
-    TurboSmsProvider,
 )
+from app.notifications.sms.alphasms import AlphaSmsProvider
 from app.notifications.sms.text import (
     SKIP_BAD_PHONE,
     SKIP_NO_PHONE,
@@ -131,182 +131,200 @@ def test_console_provider(caplog: pytest.LogCaptureFixture) -> None:
     assert "380671234567" in caplog.text
 
 
-TOKEN = "secret-token-123"
+KEY = "secret-key-123"
+URL = "https://alphasms.ua/api/json.php"
+NOT_FOUND = {"success": False, "error": "Message not found"}
 
 
-def _turbo(handler: Any) -> tuple[TurboSmsProvider, list[httpx.Request]]:
-    requests: list[httpx.Request] = []
+def _alpha(handler: Any) -> tuple[AlphaSmsProvider, list[dict[str, Any]]]:
+    """Провайдер на моке; handler(item) → элемент ответа на каждый запрос пачки."""
+    bodies: list[dict[str, Any]] = []
 
     def wrapped(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return handler(request)
+        assert str(request.url) == URL
+        assert KEY not in str(request.url)
+        body = json.loads(request.content)
+        bodies.append(body)
+        result = handler(body)
+        if isinstance(result, httpx.Response):
+            return result
+        return httpx.Response(200, json=result)
 
-    provider = TurboSmsProvider(TOKEN, "ADELANTE", transport=httpx.MockTransport(wrapped))
-    return provider, requests
-
-
-def _ok(message_id: str = "f83f8868-5e46-c6cf-e4fb-615e5a293754", code: int = 800) -> Any:
-    return lambda request: httpx.Response(
-        200,
-        json={
-            "response_code": code,
-            "response_status": "SUCCESS_MESSAGE_ACCEPTED",
-            "response_result": [
-                {
-                    "phone": "380671234567",
-                    "response_code": 0,
-                    "message_id": message_id,
-                    "response_status": "OK",
-                }
-            ],
-        },
-    )
+    provider = AlphaSmsProvider(KEY, "ADELANTE", transport=httpx.MockTransport(wrapped))
+    return provider, bodies
 
 
-def test_turbosms_send_success() -> None:
-    provider, requests = _turbo(_ok())
+def _items(per_item: Any) -> Any:
+    return lambda body: {"success": True, "data": [per_item(i) for i in body["data"]]}
+
+
+def _sent_ok(item: dict[str, Any]) -> dict[str, Any]:
+    if item["type"] == "status":
+        return NOT_FOUND
+    return {"success": True, "data": {"id": item["id"], "msg_id": 123456789, "parts": 1}}
+
+
+def test_alphasms_send_success() -> None:
+    provider, bodies = _alpha(_items(_sent_ok))
     result = provider.send("380671234567", "Нагадуємо: сьогодні о 14:30. Чекаємо!", "evt-1")
-    assert result.provider_message_id == "f83f8868-5e46-c6cf-e4fb-615e5a293754"
+    # Статус AlphaSMS спрашивается по нашему id — он и есть provider_message_id
+    assert result.provider_message_id == "evt-1"
     assert result.segments == 1
     assert result.cost is None
 
-    request = requests[0]
-    assert str(request.url) == "https://api.turbosms.ua/message/send.json"
-    assert request.headers["Authorization"] == f"Bearer {TOKEN}"
-    assert TOKEN not in str(request.url)
-    body = json.loads(request.content)
-    assert body == {
-        "recipients": ["380671234567"],
-        "sms": {"sender": "ADELANTE", "text": "Нагадуємо: сьогодні о 14:30. Чекаємо!"},
-        "sequence_id": "evt-1",
-    }
+    assert [b["auth"] for b in bodies] == [KEY, KEY]
+    assert bodies[0]["data"] == [{"type": "status", "id": "evt-1"}]
+    assert bodies[1]["data"] == [
+        {
+            "type": "sms",
+            "id": "evt-1",
+            "phone": "380671234567",
+            "sms_signature": "ADELANTE",
+            "sms_message": "Нагадуємо: сьогодні о 14:30. Чекаємо!",
+        }
+    ]
 
 
-def test_turbosms_duplicate_request_returns_previous_result() -> None:
-    """Повтор с тем же sequence_id — 507 и результат первого запроса, без второго SMS."""
-    provider, _ = _turbo(_ok("prev-id", code=507))
-    assert provider.send("380671234567", "x", "evt-1").provider_message_id == "prev-id"
+def test_alphasms_segments_from_parts() -> None:
+    def item(i: dict[str, Any]) -> dict[str, Any]:
+        if i["type"] == "status":
+            return NOT_FOUND
+        return {"success": True, "data": {"id": i["id"], "msg_id": 1, "parts": 3}}
+
+    provider, _ = _alpha(_items(item))
+    assert provider.send("380671234567", "x", "evt-1").segments == 3
 
 
-def test_turbosms_partial_accepted_with_recipient_error_is_permanent() -> None:
-    provider, _ = _turbo(
-        lambda request: httpx.Response(
-            200,
-            json={
-                "response_code": 802,
-                "response_status": "SUCCESS_MESSAGE_PARTIAL_ACCEPTED",
-                "response_result": [
-                    {
-                        "phone": "380671234567",
-                        "response_code": 404,
-                        "message_id": None,
-                        "response_status": "NOT_ALLOWED_NUMBER_STOPLIST",
-                    }
-                ],
-            },
-        )
-    )
-    with pytest.raises(SmsPermanentError, match="404 NOT_ALLOWED_NUMBER_STOPLIST"):
-        provider.send("380671234567", "x", "evt-1")
+def test_alphasms_retry_after_timeout_does_not_send_twice() -> None:
+    """Сообщение с этим id уже есть у AlphaSMS — второе не отправляется."""
+
+    def item(i: dict[str, Any]) -> dict[str, Any]:
+        assert i["type"] == "status", "повторная отправка"
+        return {"success": True, "data": {"id": i["id"], "type": "sms", "status": "QUEUED"}}
+
+    provider, bodies = _alpha(_items(item))
+    assert provider.send("380671234567", "x", "evt-1").provider_message_id == "evt-1"
+    assert len(bodies) == 1
 
 
 @pytest.mark.parametrize(
-    ("code", "status", "error"),
+    ("error", "kind"),
     [
-        (305, "INVALID_PHONE", SmsPermanentError),
-        (105, "REQUIRED_AUTH", SmsPermanentError),
-        (203, "REQUIRED_BALANCE", SmsPermanentError),
-        (401, "NOT_ALLOWED_MESSAGE_SENDER_NOT_ACTIVE", SmsPermanentError),
-        (406, "NOT_ALLOWED_RECIPIENT_COUNTRY", SmsPermanentError),
-        (428, "NOT_ALLOWED_MESSAGES_NUMBER_LIMIT", SmsTemporaryError),
-        (503, "FAILED_SMS_SEND", SmsTemporaryError),
-        (9001, "FATAL_ERROR", SmsTemporaryError),
+        ("Operator not supported", SmsPermanentError),
+        ("Error in sms alphaname", SmsPermanentError),
+        ("Not enough money", SmsPermanentError),
+        ("Too many requests, try again later", SmsTemporaryError),
     ],
 )
-def test_turbosms_error_codes(code: int, status: str, error: type[Exception]) -> None:
-    provider, _ = _turbo(
-        lambda request: httpx.Response(
-            200, json={"response_code": code, "response_status": status, "response_result": None}
-        )
-    )
-    with pytest.raises(error, match=str(code)):
+def test_alphasms_item_errors(error: str, kind: type[Exception]) -> None:
+    def item(i: dict[str, Any]) -> dict[str, Any]:
+        if i["type"] == "status":
+            return NOT_FOUND
+        return {"success": False, "error": error, "data": {"id": i["id"]}}
+
+    provider, _ = _alpha(_items(item))
+    with pytest.raises(kind, match=error):
+        provider.send("380671234567", "x", "evt-1")
+
+
+def test_alphasms_access_denied_is_permanent() -> None:
+    provider, _ = _alpha(lambda body: {"success": False, "error": "Access denied"})
+    with pytest.raises(SmsPermanentError, match="API-ключ"):
         provider.send("380671234567", "x", "evt-1")
 
 
 @pytest.mark.parametrize("http_status", [500, 502, 503, 429])
-def test_turbosms_http_errors_are_temporary(http_status: int) -> None:
-    provider, _ = _turbo(lambda request: httpx.Response(http_status, text="oops"))
+def test_alphasms_http_errors_are_temporary(http_status: int) -> None:
+    provider, _ = _alpha(lambda body: httpx.Response(http_status, text="oops"))
     with pytest.raises(SmsTemporaryError):
         provider.send("380671234567", "x", "evt-1")
 
 
-def test_turbosms_network_error_is_temporary_and_hides_token() -> None:
+def test_alphasms_network_error_is_temporary_and_hides_key() -> None:
     def fail(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError(f"cannot connect {request.url} {request.headers}")
+        raise httpx.ConnectError(f"cannot connect {request.url} {request.content!r}")
 
-    provider, _ = _turbo(fail)
+    provider = AlphaSmsProvider(KEY, "ADELANTE", transport=httpx.MockTransport(fail))
     with pytest.raises(SmsTemporaryError) as info:
         provider.send("380671234567", "x", "evt-1")
-    assert TOKEN not in str(info.value)
+    assert KEY not in str(info.value)
     assert info.value.__cause__ is None
-    assert TOKEN not in repr(provider)
+    assert KEY not in repr(provider)
 
 
-def test_turbosms_bad_json_is_temporary() -> None:
-    provider, _ = _turbo(lambda request: httpx.Response(200, text="<html>"))
+@pytest.mark.parametrize("body", ["<html>", "[]", '{"success": true, "data": []}'])
+def test_alphasms_bad_response_is_temporary(body: str) -> None:
+    provider, _ = _alpha(lambda b: httpx.Response(200, text=body))
     with pytest.raises(SmsTemporaryError):
         provider.send("380671234567", "x", "evt-1")
 
 
-def test_turbosms_without_token_is_permanent() -> None:
-    provider = TurboSmsProvider("", "ADELANTE", transport=httpx.MockTransport(_ok()))
-    with pytest.raises(SmsPermanentError, match="TURBOSMS_TOKEN"):
+def test_alphasms_without_key_is_permanent() -> None:
+    provider = AlphaSmsProvider("", "ADELANTE", transport=httpx.MockTransport(lambda r: None))  # type: ignore[arg-type,return-value]
+    with pytest.raises(SmsPermanentError, match="API-ключ"):
         provider.send("380671234567", "x", "evt-1")
 
 
-def test_turbosms_fetch_status() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "https://api.turbosms.ua/message/status.json"
-        ids = json.loads(request.content)["messages"]
-        statuses = {"a": "Delivered", "b": "Undelivered", "c": "Sent", "d": "Rejected", "e": "Read"}
-        result = [
-            {"message_id": i, "response_code": 0, "status": statuses[i], "response_status": "OK"}
-            for i in ids
-            if i in statuses
-        ]
-        result.append(
-            {"message_id": "zzz", "response_code": 414, "response_status": "NOT_ALLOWED_MESSAGE_ID"}
-        )
-        return httpx.Response(
-            200, json={"response_code": 0, "response_status": "OK", "response_result": result}
-        )
+def test_alphasms_fetch_status() -> None:
+    statuses = {
+        "a": "DELIVERED",
+        "b": "UNDELIVERABLE",
+        "c": "QUEUED",
+        "d": "REJECTED",
+        "e": "INVALID DESTINATION ADDRESS",
+        "f": "WAIT",
+    }
 
-    provider, requests = _turbo(handler)
-    assert provider.fetch_status(["a", "b", "c", "d", "e", "zzz"]) == {
+    def item(i: dict[str, Any]) -> dict[str, Any]:
+        assert i["type"] == "status"
+        if i["id"] not in statuses:
+            return NOT_FOUND
+        return {
+            "success": True,
+            "data": {"id": i["id"], "type": "sms", "status": statuses[i["id"]]},
+        }
+
+    provider, bodies = _alpha(_items(item))
+    assert provider.fetch_status(["a", "b", "c", "d", "e", "f", "zzz"]) == {
         "a": DeliveryStatus.DELIVERED,
         "b": DeliveryStatus.UNDELIVERED,
         "c": DeliveryStatus.SENT,
         "d": DeliveryStatus.UNDELIVERED,
-        "e": DeliveryStatus.DELIVERED,
+        "e": DeliveryStatus.UNDELIVERED,
+        "f": DeliveryStatus.SENT,
     }
-    assert requests[0].headers["Authorization"] == f"Bearer {TOKEN}"
+    assert len(bodies) == 1
 
 
-def test_turbosms_fetch_status_in_batches() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        ids = json.loads(request.content)["messages"]
-        assert len(ids) <= 100
-        return httpx.Response(
-            200,
-            json={
-                "response_code": 0,
-                "response_status": "OK",
-                "response_result": [
-                    {"message_id": i, "response_code": 0, "status": "Delivered"} for i in ids
-                ],
-            },
+def test_alphasms_fetch_status_in_batches() -> None:
+    def handler(body: dict[str, Any]) -> dict[str, Any]:
+        assert len(body["data"]) <= 100
+        return _items(lambda i: {"success": True, "data": {"id": i["id"], "status": "DELIVERED"}})(
+            body
         )
 
-    provider, requests = _turbo(handler)
+    provider, bodies = _alpha(handler)
     assert len(provider.fetch_status([str(i) for i in range(250)])) == 250
-    assert len(requests) == 3
+    assert len(bodies) == 3
+
+
+def test_alphasms_balance() -> None:
+    provider, bodies = _alpha(
+        lambda body: {
+            "success": True,
+            "data": [{"success": True, "data": {"amount": 411.5624, "currency": "UAH"}}],
+        }
+    )
+    balance = provider.balance()
+    assert str(balance.amount) == "411.5624" and balance.currency == "UAH"
+    assert bodies[0]["data"] == [{"type": "balance"}]
+
+
+def test_get_provider_prefers_salon_key() -> None:
+    from app.notifications.sms import get_provider
+
+    assert isinstance(get_provider(), ConsoleProvider)
+    salon = get_provider("salon-key", "SALON")
+    assert isinstance(salon, AlphaSmsProvider)
+    assert repr(salon) == "AlphaSmsProvider(sender='SALON')"
+    assert repr(get_provider("salon-key")) == "AlphaSmsProvider(sender='ADELANTE')"

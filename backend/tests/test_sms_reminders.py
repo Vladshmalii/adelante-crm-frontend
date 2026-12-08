@@ -5,6 +5,7 @@ backend/docs/sms-reminders.md. Отправка в Telegram и провайде�
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -99,6 +100,71 @@ def test_notification_settings(new_salon: Salon, staff: dict[str, Any]) -> None:
 
     # Вернуть значение по умолчанию для остальных тестов модуля
     api.patch("/settings/notifications", token=s.su, salon=s.id, json={"reminderLeadMinutes": 30})
+
+
+def test_sms_settings(
+    new_salon: Salon, staff: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Свой ключ AlphaSMS салона: маска наружу, аудит без ключа, провайдер в воркере."""
+    from app.notifications.sms import AlphaSmsProvider, Balance, provider_for_shard
+    from workers import db
+
+    s, api = new_salon, new_salon.api
+    admin = staff["admin_token"]
+    key = "f0000000-1111-2222-3333-444455556789"
+    empty = api.get("/settings/sms", token=admin, salon=s.id)
+    assert empty == {
+        "apiKeySet": False,
+        "apiKeyMask": None,
+        "sender": None,
+        "defaultSender": "ADELANTE",
+    }
+
+    data = api.patch(
+        "/settings/sms", token=admin, salon=s.id, json={"apiKey": f"  {key} ", "sender": "Salon"}
+    )
+    assert data == {
+        "apiKeySet": True,
+        "apiKeyMask": "••••6789",
+        "sender": "Salon",
+        "defaultSender": "ADELANTE",
+    }
+    assert key not in str(api.get("/settings/sms", token=s.su, salon=s.id))
+    # Только альфа-имя — ключ остаётся
+    api.patch("/settings/sms", token=admin, salon=s.id, json={"sender": "Salon2"})
+    assert api.get("/settings/sms", token=admin, salon=s.id)["apiKeySet"] is True
+    api.patch("/settings/sms", token=admin, salon=s.id, json={"sender": "x" * 12}, expect=422)
+    api.get("/settings/sms", token=staff["master_token"], salon=s.id, expect=403)
+
+    audit = api.get("/audit", token=s.su, salon=s.id, params={"entity": "settings"})
+    rows = [a for a in audit if a["entityId"] == "sms"]
+    assert key not in str(rows)
+    assert rows[-1]["details"]["api_key"] == [None, "••••6789"]
+
+    with db.shard_session(uuid.UUID(s.id)) as session:
+        provider = provider_for_shard(session)
+    assert isinstance(provider, AlphaSmsProvider)
+    assert repr(provider) == "AlphaSmsProvider(sender='Salon2')"
+
+    # Проверка ключа — баланс кабинета (без HTTP: провайдер подменён)
+    checked: list[str] = []
+
+    def fake_balance(self: AlphaSmsProvider) -> Balance:
+        checked.append(self._api_key)
+        return Balance(amount=Decimal("411.5624"), currency="UAH")
+
+    monkeypatch.setattr(AlphaSmsProvider, "balance", fake_balance)
+    assert api.post("/settings/sms/check", token=admin, salon=s.id, json={}) == {
+        "balance": "411.5624",
+        "currency": "UAH",
+    }
+    api.post("/settings/sms/check", token=admin, salon=s.id, json={"apiKey": "other"})
+    assert checked == [key, "other"]
+
+    # Очистка — салон снова на общем провайдере окружения
+    data = api.patch("/settings/sms", token=admin, salon=s.id, json={"apiKey": "", "sender": None})
+    assert data["apiKeySet"] is False and data["sender"] is None
+    api.post("/settings/sms/check", token=admin, salon=s.id, json={}, expect=422)
 
 
 def test_client_reminder_channel(new_salon: Salon, staff: dict[str, Any]) -> None:
@@ -234,7 +300,7 @@ def channels(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeTelegram, FakeSms]:
     tg, sms = FakeTelegram(), FakeSms()
     monkeypatch.setattr(celery.conf, "task_always_eager", True)
     monkeypatch.setattr(telegram, "deliver", tg)
-    monkeypatch.setattr(reminder_delivery, "get_provider", lambda: sms)
+    monkeypatch.setattr(reminder_delivery, "provider_for_shard", lambda session: sms)
     outbox.publish_outbox()  # события, созданные до теста, не должны мешать
     tg.sent.clear()
     tg.calls = 0
@@ -481,7 +547,7 @@ def test_sms_temporary_error_retries_permanent_fails(
     from workers.tasks.reminder_delivery import MAX_RETRIES
 
     _, sms = channels
-    sms.errors = [SmsTemporaryError("TurboSMS 503"), SmsTemporaryError("TurboSMS 503")]
+    sms.errors = [SmsTemporaryError("AlphaSMS: 503"), SmsTemporaryError("AlphaSMS: 503")]
     first = _envelope(new_salon, _client(new_salon, channel="sms")["id"])
     _deliver(first)
     assert sms.calls == 3 and len(sms.sent) == 1
@@ -489,15 +555,15 @@ def test_sms_temporary_error_retries_permanent_fails(
     assert row.status == "sent" and row.error is None
 
     sms.calls, sms.sent = 0, []
-    sms.errors = [SmsPermanentError("TurboSMS 305 INVALID_PHONE")]
+    sms.errors = [SmsPermanentError("AlphaSMS: Operator not supported")]
     second = _envelope(new_salon, _client(new_salon, channel="sms")["id"])
     _deliver(second)
     assert sms.calls == 1 and sms.sent == []
     row = _rows(new_salon, second)["sms"]
-    assert row.status == "failed" and "INVALID_PHONE" in row.error
+    assert row.status == "failed" and "Operator not supported" in row.error
 
     sms.calls = 0
-    sms.errors = [SmsTemporaryError("TurboSMS 503") for _ in range(MAX_RETRIES + 1)]
+    sms.errors = [SmsTemporaryError("AlphaSMS: 503") for _ in range(MAX_RETRIES + 1)]
     third = _envelope(new_salon, _client(new_salon, channel="sms")["id"])
     _deliver(third)
     assert sms.calls == MAX_RETRIES + 1
@@ -566,7 +632,7 @@ def test_scanner_uses_salon_lead_time(
 def _poll(s: Salon, monkeypatch: pytest.MonkeyPatch, sms: FakeSms) -> None:
     from workers.tasks import reminders
 
-    monkeypatch.setattr(reminders, "get_provider", lambda: sms)
+    monkeypatch.setattr(reminders, "provider_for_shard", lambda session: sms)
     reminders.poll_shard_sms(s.id)
 
 
@@ -599,7 +665,7 @@ def test_sms_statuses_are_polled(
         return _rows(s, envelope)["sms"].provider_message_id
 
     # Провайдер недоступен — строки не меняются, обработка не падает
-    sms.status_error = SmsTemporaryError("TurboSMS HTTP 502")
+    sms.status_error = SmsTemporaryError("AlphaSMS відповів HTTP 502")
     _poll(s, monkeypatch, sms)
     assert _rows(s, delivered)["sms"].status == "sent"
     sms.status_error = None
@@ -627,13 +693,15 @@ def test_sms_statuses_are_polled(
     assert mid(delivered) not in sms.asked[0] and mid(undelivered) not in sms.asked[0]
 
 
-def test_turbosms_unknown_message_id_does_not_break_polling(
+def test_alphasms_polling_through_real_provider(
     new_salon: Salon, channels: tuple[FakeTelegram, FakeSms], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Через настоящий TurboSmsProvider на моке HTTP: 414 по чужому id пропускается."""
+    """Опрос через настоящий AlphaSmsProvider на моке HTTP: статус по нашему id."""
+    import json
+
     import httpx
 
-    from app.notifications.sms import TurboSmsProvider
+    from app.notifications.sms import AlphaSmsProvider
 
     s = new_salon
     _, sms = channels
@@ -642,23 +710,25 @@ def test_turbosms_unknown_message_id_does_not_break_polling(
     known = _rows(s, envelope)["sms"].provider_message_id
 
     def handler(request: httpx.Request) -> httpx.Response:
+        ids = [item["id"] for item in json.loads(request.content)["data"]]
         return httpx.Response(
             200,
             json={
-                "response_code": 0,
-                "response_status": "OK",
-                "response_result": [
-                    {"message_id": known, "response_code": 0, "status": "Delivered"},
-                    {"message_id": "x", "response_code": 414, "response_status": "NOT_ALLOWED"},
+                "success": True,
+                "data": [
+                    {"success": True, "data": {"id": i, "status": "DELIVERED"}}
+                    if i == known
+                    else {"success": False, "error": "Message not found"}
+                    for i in ids
                 ],
             },
         )
 
-    turbo = TurboSmsProvider("token", "ADELANTE", transport=httpx.MockTransport(handler))
-    turbo.name = sms.name  # строки журнала записаны «провайдером» fake
+    alpha = AlphaSmsProvider("key", "ADELANTE", transport=httpx.MockTransport(handler))
+    alpha.name = sms.name  # строки журнала записаны «провайдером» fake
     from workers.tasks import reminders
 
-    monkeypatch.setattr(reminders, "get_provider", lambda: turbo)
+    monkeypatch.setattr(reminders, "provider_for_shard", lambda session: alpha)
     reminders.poll_shard_sms(s.id)
     assert _rows(s, envelope)["sms"].status == "delivered"
 
@@ -764,12 +834,12 @@ def test_sms_report(
 
     delivered_env = _envelope(s, _client(s, channel="sms")["id"])
     _deliver(delivered_env)
-    sms.errors = [SmsPermanentError("TurboSMS 305 INVALID_PHONE")]
+    sms.errors = [SmsPermanentError("AlphaSMS: Operator not supported")]
     _deliver(_envelope(s, _client(s, channel="sms")["id"]))  # failed
     _deliver(_envelope(s, _client(s, client_phone="+48 600 " + phone()[-6:])["id"]))  # skipped
 
     sms.statuses = {_rows(s, delivered_env)["sms"].provider_message_id: DeliveryStatus.DELIVERED}
-    monkeypatch.setattr(reminders, "get_provider", lambda: sms)
+    monkeypatch.setattr(reminders, "provider_for_shard", lambda session: sms)
     reminders.poll_shard_sms(s.id)
 
     report = _sms_report(s, s.su)

@@ -7,6 +7,7 @@ export const settingsKeys = {
   salon: ['settings', 'salon'] as const,
   schedule: ['settings', 'schedule'] as const,
   notifications: ['settings', 'notifications'] as const,
+  sms: ['settings', 'sms'] as const,
   travel: ['settings', 'travel-times'] as const,
 };
 
@@ -93,5 +94,33 @@ export function useUpdateNotificationSettings() {
     onSuccess: (value) => {
       queryClient.setQueryData(settingsKeys.notifications, value);
     },
+  });
+}
+
+/** Свой кабинет AlphaSMS салона: ключ отдаётся только маской. */
+export const smsSettingsQueryOptions = () =>
+  queryOptions({
+    queryKey: settingsKeys.sms,
+    queryFn: async ({ signal }) =>
+      unwrap(await api.GET('/api/admin/v1/settings/sms', { signal })).data,
+  });
+
+/** API-ключ и альфа-имя AlphaSMS; пустая строка — очистить. */
+export function useUpdateSmsSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: Schema<'SmsSettingsPatchIn'>) =>
+      unwrap(await api.PATCH('/api/admin/v1/settings/sms', { body })).data,
+    onSuccess: (value) => {
+      queryClient.setQueryData(settingsKeys.sms, value);
+    },
+  });
+}
+
+/** Проверка ключа — баланс кабинета AlphaSMS (SMS не отправляется). */
+export function useCheckSmsSettings() {
+  return useMutation({
+    mutationFn: async (body: Schema<'SmsCheckIn'>) =>
+      unwrap(await api.POST('/api/admin/v1/settings/sms/check', { body })).data,
   });
 }

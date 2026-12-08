@@ -15,9 +15,8 @@ Celery Beat раз в минуту запускает диспетчер scan_up
 
 Статусы доставки SMS (backend/docs/sms-reminders.md, раздел 7.2) — опросом
 провайдера: poll_sms_statuses раз в 5 минут делает fan-out poll_shard_sms, тот
-спрашивает статусы строк журнала в sent младше суток. Вебхук TurboSMS не
-выбран: он настраивается один на кабинет, без callback-URL на сообщение, —
-салон по нему не найти без отдельного глобального индекса message_id → салон.
+спрашивает статусы строк журнала в sent младше суток у провайдера салона
+(свой ключ AlphaSMS или общий). Вебхука доставки в JSON API AlphaSMS нет.
 Строки без финального статуса через сутки остаются sent.
 """
 
@@ -35,7 +34,7 @@ from app.models.shard import (
     ReminderDeliveryStatus,
 )
 from app.notifications.outbox import RECORD_REMINDER, build_envelope
-from app.notifications.sms import DeliveryStatus, SmsError, get_provider
+from app.notifications.sms import DeliveryStatus, SmsError, provider_for_shard
 from app.services.salon_settings import load_notifications_sync
 from workers import db
 from workers.celery_app import celery
@@ -122,9 +121,9 @@ def poll_sms_statuses() -> None:
 @celery.task
 def poll_shard_sms(salon_id: str) -> None:
     """Обновляет sent → delivered | undelivered; неизвестные провайдеру id пропускаются."""
-    provider = get_provider()
     since = datetime.now(UTC) - STATUS_POLL_AGE
     with db.shard_session(UUID(salon_id)) as session:
+        provider = provider_for_shard(session)
         rows = list(
             session.scalars(
                 select(ReminderDelivery)

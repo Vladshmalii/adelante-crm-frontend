@@ -1,8 +1,8 @@
-"""Настройки салона: «Інформація про салон», «Графік роботи салону», «Нагадування».
+"""Настройки салона: «Інформація про салон», «Графік роботи салону», «Нагадування», SMS.
 
 Название салона живёт в реестре Master DB (salons.name — его видят бот, сайт
 записи, переключатель салона); остальное — JSON в таблице settings шарда
-под ключами salon_info, salon_schedule и notifications.
+под ключами salon_info, salon_schedule, notifications и sms.
 """
 
 from datetime import date, time
@@ -125,3 +125,46 @@ def load_notifications_sync(session: Session) -> NotificationSettings:
     """Для воркеров (sync-сессия шарда)."""
     setting = session.get(Setting, NOTIFICATIONS_KEY)
     return _notifications(setting.value if setting is not None else None)
+
+
+# --- SMS-провайдер салона (AlphaSMS) ------------------------------------------
+
+SMS_KEY = "sms"
+
+
+class SmsSettings(BaseModel):
+    """Свой кабинет AlphaSMS у салона: API-ключ и альфа-имя, активированное в нём.
+
+    Ключ — секрет: наружу (API, аудит) отдаётся только маска.
+    Пустой ключ — салон пользуется общим провайдером из окружения.
+    """
+
+    api_key: str | None = Field(default=None, max_length=128)
+    sender: str | None = Field(default=None, max_length=11)
+
+
+def _sms(stored: dict[str, Any] | None) -> SmsSettings:
+    try:
+        return SmsSettings.model_validate(stored or {})
+    except ValidationError:
+        return SmsSettings()
+
+
+async def load_sms(session: AsyncSession) -> SmsSettings:
+    return _sms(await _get(session, SMS_KEY))
+
+
+async def save_sms(session: AsyncSession, value: SmsSettings) -> None:
+    await _put(session, SMS_KEY, value.model_dump(mode="json"))
+
+
+def load_sms_sync(session: Session) -> SmsSettings:
+    """Для воркеров (sync-сессия шарда)."""
+    setting = session.get(Setting, SMS_KEY)
+    return _sms(setting.value if setting is not None else None)
+
+
+def mask_secret(value: str | None) -> str | None:
+    if not value:
+        return None
+    return f"••••{value[-4:]}" if len(value) > 8 else "••••"

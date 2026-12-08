@@ -107,22 +107,28 @@ Outbox → Celery (`workers/tasks/outbox.py`) → Telegram / WebSocket:
 - Время — `GET/PATCH /settings/notifications` (`reminderLeadMinutes`, 15…1440, по умолчанию 30).
 - Доставка — `workers/tasks/reminder_delivery.py` (очередь `notifications`); журнал отправок —
   `reminder_deliveries` в шарде салона, уникален по `(event_id, channel)`. Статусы SMS — опрос
-  TurboSMS раз в 5 минут (`poll_sms_statuses`).
-- Провайдер — `app/notifications/sms/`: `console` (по умолчанию, пишет в лог) и `turbosms`.
+  AlphaSMS раз в 5 минут (`poll_sms_statuses`).
+- Провайдер — `app/notifications/sms/`: `console` (по умолчанию, пишет в лог) и `alphasms`
+  (JSON API v1.5, `https://alphasms.ua/api/json.php`).
+- Свой кабинет AlphaSMS у салона — `GET/PATCH /settings/sms` (`apiKey` наружу только маской,
+  `sender` — альфа-имя) и `POST /settings/sms/check` (баланс, без отправки). Хранится в
+  `settings` шарда под ключом `sms`. Ключ салона задан — SMS идут через него независимо от
+  `ADELANTE_SMS_PROVIDER`; не задан — общий провайдер окружения.
 - Переменные окружения:
 
   | Переменная | По умолчанию | Назначение |
   |---|---|---|
-  | `ADELANTE_SMS_PROVIDER` | `console` | `console` или `turbosms` |
+  | `ADELANTE_SMS_PROVIDER` | `console` | `console` или `alphasms` (для салонов без своего ключа) |
   | `ADELANTE_SMS_SENDER` | `ADELANTE` | Альфа-имя, активированное у провайдера |
-  | `ADELANTE_TURBOSMS_TOKEN` | — | Токен HTTP API TurboSMS (секрет, в логи не пишется) |
-  | `ADELANTE_TURBOSMS_API_URL` | `https://api.turbosms.ua` | Адрес API |
-  | `ADELANTE_SMS_PRICE_UAH` | `1.30` | Цена сегмента для отчёта |
+  | `ADELANTE_ALPHASMS_API_KEY` | — | Общий API-ключ AlphaSMS (секрет, в логи не пишется) |
+  | `ADELANTE_ALPHASMS_API_URL` | `https://alphasms.ua/api/json.php` | Адрес API |
+  | `ADELANTE_SMS_PRICE_UAH` | `3.19` | Цена сегмента для отчёта |
 
 - Отчёт — `GET /reports/sms` (суперюзер, по салонам сети); история клиента —
   `GET /clients/{id}/reminders`; бот — `GET/PUT /api/bot/clients/by-telegram/{tgUserId}/reminders`.
-- Включение на проде: договор и альфа-имя у TurboSMS → `ADELANTE_SMS_PROVIDER=turbosms`,
-  `ADELANTE_TURBOSMS_TOKEN=...` у `worker` → перезапуск. Миграции: Master
+- Включение на проде: API-ключ и альфа-имя салона в «Налаштування → Нагадування → SMS (AlphaSMS)»
+  (перезапуск не нужен). Либо общий ключ: `ADELANTE_SMS_PROVIDER=alphasms`,
+  `ADELANTE_ALPHASMS_API_KEY=...` у `worker` → перезапуск. Миграции: Master
   (`clients.reminder_channel`) и шарды (`reminder_deliveries`), обе expand-only.
 
 ## Склад и отчёты

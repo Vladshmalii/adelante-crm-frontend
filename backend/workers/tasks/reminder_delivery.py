@@ -15,8 +15,9 @@
 уникальная по (event_id, channel): одно SMS на напоминание даже при повторном
 прогоне. Перед вставкой — ещё и SETNX в Redis (sent:{event_id}:client_tg / :sms).
 Строка SMS создаётся в статусе queued, отправку делает send_reminder_sms с
-собственными повторами; TurboSMS дополнительно дедуплицирует по sequence_id
-(= event_id), так что повтор после таймаута не даёт второго SMS.
+собственными повторами. Сообщение уходит в AlphaSMS с id = event_id, и перед
+отправкой провайдер проверяет статус по этому id — повтор после таймаута не даёт
+второго SMS.
 """
 
 import html
@@ -36,7 +37,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models.master import Client, ReminderChannel, Salon
 from app.models.shard import DeliveryChannel, ReminderDelivery, ReminderDeliveryStatus
-from app.notifications.sms import SmsPermanentError, SmsTemporaryError, get_provider
+from app.notifications.sms import SmsPermanentError, SmsTemporaryError, provider_for_shard
 from app.notifications.sms.text import reminder_text, skip_reason, sms_phone, visit_when
 from workers import db, telegram
 from workers.celery_app import celery
@@ -179,7 +180,6 @@ def _queue_sms(
     payload = envelope["payload"]
     phone = sms_phone(target.phone)
     text = reminder_text(datetime.fromisoformat(payload["start_at"]), target.salon_name)
-    provider = get_provider()
     values: dict[str, Any] = {
         "record_id": UUID(payload["record_id"]),
         "client_id": target.client_id,
@@ -188,7 +188,6 @@ def _queue_sms(
         "is_fallback": is_fallback,
         "phone": phone or (target.phone or None),
         "text": text,
-        "provider": provider.name,
     }
     if phone is None:
         values.update(status=ReminderDeliveryStatus.SKIPPED, error=skip_reason(target.phone))
@@ -196,6 +195,7 @@ def _queue_sms(
         values["status"] = ReminderDeliveryStatus.QUEUED
 
     with db.shard_session(salon_id) as session:
+        values["provider"] = provider_for_shard(session).name
         delivery_id = _claim(session, values)
         session.commit()
     if delivery_id is None:
@@ -224,7 +224,7 @@ def send_reminder_sms(self: Task, salon_id: str, delivery_id: str) -> None:
         )
         if row is None or row.status != ReminderDeliveryStatus.QUEUED or not row.phone:
             return
-        provider = get_provider()
+        provider = provider_for_shard(session)
         try:
             result = provider.send(row.phone, row.text or "", str(row.event_id))
         except SmsPermanentError as exc:

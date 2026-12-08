@@ -1,4 +1,4 @@
-"""Налаштування салону: інформація про салон, графік роботи салону, нагадування клієнтам.
+"""Налаштування салону: інформація про салон, графік роботи салону, нагадування клієнтам, SMS.
 
 Права (ACCESS.md): администратор и суперюзер; мастеру — 403.
 Эти же данные (кроме юридического названия) отдаёт публичный сайт записи:
@@ -7,9 +7,11 @@ GET /api/booking/{slug}/salon.
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,8 +19,10 @@ from app.api.admin.deps import CurrentAuthor
 from app.api.booking.salons import invalidate_salons_cache
 from app.api.schemas import ApiModel, Envelope
 from app.api.security import require_admin
+from app.config import get_settings
 from app.models.master import Salon
 from app.models.shard import AuditAction
+from app.notifications.sms import AlphaSmsProvider, SmsError
 from app.services import salon_settings
 from app.services import shifts as shifts_service
 from app.services.audit import write_audit
@@ -320,3 +324,97 @@ async def patch_notification_settings(
             },
         )
     return Envelope(data=NotificationSettingsOut(**new.model_dump()))
+
+
+# --- SMS: свой кабинет AlphaSMS салона ------------------------------------------
+
+
+class SmsSettingsOut(ApiModel):
+    # Ключ наружу не отдаётся — только признак и маска (последние 4 символа)
+    api_key_set: bool
+    api_key_mask: str | None
+    sender: str | None
+    # Альфа-имя, с которым уйдут SMS, если своё не задано (ADELANTE_SMS_SENDER)
+    default_sender: str
+
+
+class SmsSettingsPatchIn(ApiModel):
+    """Передаются только изменённые поля; null или пустая строка — очистить."""
+
+    api_key: str | None = Field(default=None, max_length=128)
+    sender: str | None = Field(default=None, max_length=11)
+
+
+class SmsCheckIn(ApiModel):
+    # Не задан — проверяется сохранённый ключ
+    api_key: str | None = Field(default=None, max_length=128)
+
+
+class SmsCheckOut(ApiModel):
+    balance: Decimal
+    currency: str
+
+
+def _sms_out(value: salon_settings.SmsSettings) -> SmsSettingsOut:
+    return SmsSettingsOut(
+        api_key_set=bool(value.api_key),
+        api_key_mask=salon_settings.mask_secret(value.api_key),
+        sender=value.sender,
+        default_sender=get_settings().sms_sender,
+    )
+
+
+@router.get("/sms", response_model=Envelope[SmsSettingsOut])
+async def get_sms_settings(tenant_session: TenantSession) -> Envelope[SmsSettingsOut]:
+    return Envelope(data=_sms_out(await salon_settings.load_sms(tenant_session)))
+
+
+@router.patch("/sms", response_model=Envelope[SmsSettingsOut])
+async def patch_sms_settings(
+    body: SmsSettingsPatchIn,
+    author: CurrentAuthor,
+    tenant_session: TenantSession,
+) -> Envelope[SmsSettingsOut]:
+    """Действует на следующие отправки и опрос статусов (воркер читает при каждой)."""
+    current = await salon_settings.load_sms(tenant_session)
+    updates = {k: _clean(v) for k, v in body.model_dump(exclude_unset=True).items()}
+    new = current.model_copy(update=updates)
+    if new != current:
+        await salon_settings.save_sms(tenant_session, new)
+        details: dict[str, list[Any]] = {}
+        if new.api_key != current.api_key:
+            details["api_key"] = [
+                salon_settings.mask_secret(current.api_key),
+                salon_settings.mask_secret(new.api_key),
+            ]
+        if new.sender != current.sender:
+            details["sender"] = [current.sender, new.sender]
+        write_audit(
+            tenant_session,
+            entity="settings",
+            entity_id="sms",
+            entity_name="SMS (AlphaSMS)",
+            action=AuditAction.UPDATED,
+            author_id=author.id,
+            author_name=author.name,
+            details=details,
+        )
+    return Envelope(data=_sms_out(new))
+
+
+@router.post("/sms/check", response_model=Envelope[SmsCheckOut])
+async def check_sms_settings(
+    body: SmsCheckIn, tenant_session: TenantSession
+) -> Envelope[SmsCheckOut]:
+    """Проверка ключа: запрос баланса кабинета AlphaSMS, без отправки SMS."""
+    api_key = _clean(body.api_key) or (await salon_settings.load_sms(tenant_session)).api_key
+    if not api_key:
+        raise HTTPException(422, "API-ключ AlphaSMS не задано")
+    provider = AlphaSmsProvider(
+        api_key, get_settings().sms_sender, api_url=get_settings().alphasms_api_url
+    )
+    try:
+        balance = await run_in_threadpool(provider.balance)
+    except SmsError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return Envelope(data=SmsCheckOut(balance=balance.amount, currency=balance.currency))

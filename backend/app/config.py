@@ -49,14 +49,16 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
 
     # SMS-напоминания (backend/docs/sms-reminders.md). console — пишет в лог, ничего
-    # не отправляет (dev, тесты); turbosms — боевой провайдер
-    sms_provider: Literal["console", "turbosms"] = "console"
-    # Альфа-имя отправителя, одно на сеть; должно быть активировано у провайдера
+    # не отправляет (dev, тесты); alphasms — боевой провайдер. Салон со своим API-ключом
+    # AlphaSMS (Налаштування → Нагадування) отправляет через него независимо от этой настройки
+    sms_provider: Literal["console", "alphasms"] = "console"
+    # Альфа-имя отправителя по умолчанию (салон может задать своё); активировано у провайдера
     sms_sender: str = "ADELANTE"
-    turbosms_token: SecretStr = SecretStr("")
-    turbosms_api_url: str = "https://api.turbosms.ua"
-    # Цена одного сегмента для отчёта (TurboSMS стоимость в ответе не возвращает)
-    sms_price_uah: Decimal = Decimal("1.30")
+    # Общий ключ для салонов без своего (только при sms_provider=alphasms)
+    alphasms_api_key: SecretStr = SecretStr("")
+    alphasms_api_url: str = "https://alphasms.ua/api/json.php"
+    # Цена одного сегмента для отчёта (AlphaSMS стоимость в ответе не возвращает)
+    sms_price_uah: Decimal = Decimal("3.19")
 
     # Локальное хранилище загрузок (фото визитов, аватары); раздаётся под /uploads
     upload_dir: str = "uploads"

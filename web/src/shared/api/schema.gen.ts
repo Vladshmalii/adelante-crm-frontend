@@ -2329,6 +2329,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/settings/sms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Sms Settings */
+        get: operations["get_sms_settings_api_admin_v1_settings_sms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Sms Settings
+         * @description Действует на следующие отправки и опрос статусов (воркер читает при каждой).
+         */
+        patch: operations["patch_sms_settings_api_admin_v1_settings_sms_patch"];
+        trace?: never;
+    };
+    "/api/admin/v1/settings/sms/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Sms Settings
+         * @description Проверка ключа: запрос баланса кабинета AlphaSMS, без отправки SMS.
+         */
+        post: operations["check_sms_settings_api_admin_v1_settings_sms_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/shifts": {
         parameters: {
             query?: never;
@@ -5209,9 +5250,19 @@ export interface components {
             data: components["schemas"]["ShiftGridOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
+        /** Envelope[SmsCheckOut] */
+        Envelope_SmsCheckOut_: {
+            data: components["schemas"]["SmsCheckOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
         /** Envelope[SmsReportOut] */
         Envelope_SmsReportOut_: {
             data: components["schemas"]["SmsReportOut"];
+            meta?: components["schemas"]["PageMeta"] | null;
+        };
+        /** Envelope[SmsSettingsOut] */
+        Envelope_SmsSettingsOut_: {
+            data: components["schemas"]["SmsSettingsOut"];
             meta?: components["schemas"]["PageMeta"] | null;
         };
         /** Envelope[StaffOut] */
@@ -7695,6 +7746,18 @@ export interface components {
              */
             staffId: string;
         };
+        /** SmsCheckIn */
+        SmsCheckIn: {
+            /** Apikey */
+            apiKey?: string | null;
+        };
+        /** SmsCheckOut */
+        SmsCheckOut: {
+            /** Balance */
+            balance: string;
+            /** Currency */
+            currency: string;
+        };
         /** SmsReportOut */
         SmsReportOut: {
             /** Rows */
@@ -7762,6 +7825,27 @@ export interface components {
              * @default 0
              */
             undelivered: number;
+        };
+        /** SmsSettingsOut */
+        SmsSettingsOut: {
+            /** Apikeymask */
+            apiKeyMask: string | null;
+            /** Apikeyset */
+            apiKeySet: boolean;
+            /** Defaultsender */
+            defaultSender: string;
+            /** Sender */
+            sender: string | null;
+        };
+        /**
+         * SmsSettingsPatchIn
+         * @description Передаются только изменённые поля; null или пустая строка — очистить.
+         */
+        SmsSettingsPatchIn: {
+            /** Apikey */
+            apiKey?: string | null;
+            /** Sender */
+            sender?: string | null;
         };
         /** StaffCreateIn */
         StaffCreateIn: {
@@ -13645,6 +13729,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SalonSchedulePutOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_sms_settings_api_admin_v1_settings_sms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SmsSettingsOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_sms_settings_api_admin_v1_settings_sms_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmsSettingsPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SmsSettingsOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_sms_settings_api_admin_v1_settings_sms_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmsCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SmsCheckOut_"];
                 };
             };
             /** @description Validation Error */
